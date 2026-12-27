@@ -3,13 +3,13 @@
 // You can also paste your databaseURL / config directly inside the in-game Remote Multiplayer panel to test immediately!
 
 export const FIREBASE_CONFIG = {
-  apiKey: '',
-  authDomain: '',
-  databaseURL: '',
-  projectId: '',
-  storageBucket: '',
-  messagingSenderId: '',
-  appId: '',
+  apiKey: 'AIzaSyCANx3mZ4H50VRmlvdlRYcpvpKMgKwVXsY',
+  authDomain: 'sketchnote-card-duel.firebaseapp.com',
+  databaseURL: 'https://sketchnote-card-duel-default-rtdb.asia-southeast1.firebasedatabase.app',
+  projectId: 'sketchnote-card-duel',
+  storageBucket: 'sketchnote-card-duel.firebasestorage.app',
+  messagingSenderId: '730073827326',
+  appId: '1:730073827326:web:9deb65c94265a6eb7e62af',
 };
 
 const STORAGE_KEY = 'sketchnote_firebase_config';

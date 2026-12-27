@@ -191,7 +191,7 @@ export function createGameServer(opts = {}) {
       const ext = path.extname(fullPath).toLowerCase();
       res.writeHead(200, {
         'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': 'no-cache',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
       });
       res.end(data);
     });

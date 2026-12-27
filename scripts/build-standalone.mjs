@@ -35,6 +35,13 @@ const bundledJs = ORDER.map((rel) => {
   return `// ===== ${rel} =====\n${stripImportsExports(src)}`;
 }).join('\n\n');
 
+// Also write atomic browser bundle dist/app.bundle.js so GitHub Pages never has sub-module cache skew!
+const distDir = path.join(ROOT, 'dist');
+fs.mkdirSync(distDir, { recursive: true });
+const bundlePath = path.join(distDir, 'app.bundle.js');
+fs.writeFileSync(bundlePath, `(() => {\n${bundledJs}\n})();\n`, 'utf8');
+console.log(`Built atomic browser bundle: ${bundlePath} (${(Buffer.byteLength(bundledJs) / 1024).toFixed(1)} KB)`);
+
 const html = `<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>

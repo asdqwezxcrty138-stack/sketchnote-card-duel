@@ -1,6 +1,25 @@
 // Shared per-player view sanitizer & slot validator used by both Node WS server and Firebase Host
 
 export function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
+  // Defense-in-depth: during Phase 2 placement, NEVER let opponent see a shrunk 5-card hand
+  let visibleHand = player.hand;
+  if (!isSelf && viewerMatch.phase === 'placement') {
+    const locked = viewerMatch.placements?.[player.id];
+    if (Array.isArray(locked) && locked.length > 0) {
+      const byUid = new Map(player.hand.map((c) => [c.uid, c]));
+      let restoredAny = false;
+      for (const o of locked) {
+        if (o?.card && !o.card.cardId.startsWith('judge_') && !byUid.has(o.card.uid)) {
+          byUid.set(o.card.uid, o.card);
+          restoredAny = true;
+        }
+      }
+      if (restoredAny) {
+        visibleHand = Array.from(byUid.values()).sort((a, b) => a.uid.localeCompare(b.uid));
+      }
+    }
+  }
+
   const clone = {
     id: player.id,
     name: player.name,
@@ -10,7 +29,7 @@ export function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     baseMaxHp: player.baseMaxHp,
     maxHp: player.maxHp,
     deck: new Array(player.deck.length).fill(null), // hide deck draw order
-    hand: player.hand, // 10-card hand is ALWAYS OPEN/PUBLIC per rules
+    hand: visibleHand, // 10-card hand is ALWAYS OPEN/PUBLIC per rules (never leaked by placement)
     discard: player.discard,
     enchant: player.enchant,
     armorBreakTurns: player.armorBreakTurns,

@@ -85,11 +85,17 @@ async function run() {
   assert.equal(m1Decl.match.players.p2.judgement.nextTheme, null); // Secret theme NOT leaked to Alice!
   assert.equal(m2Decl.match.players.p2.judgement.nextTheme, 'forbid_heal'); // Visible to Bob himself!
 
-  // 5. Alice locks in 5 slots first -> verify Bob CANNOT see Alice's 5 cards yet!
+  // 5. Alice locks in 5 slots first -> verify Bob CANNOT see Alice's 5 cards OR deduce them from Alice's remaining hand!
+  const aliceOriginalHandUids = m1Decl.match.players.p1.hand.map((c) => c.uid);
   const aliceSlots = m1Decl.match.players.p1.hand.slice(0, 5).map((c) => ({ cardUid: c.uid, shieldElement: 'fire' }));
   c1.sendJson({ type: 'submit_placement', slots: aliceSlots });
   const m2AfterP1Lock = await c2.nextMsg((m) => m.type === 'room_state' && m.match.lockedStatus.p1 === true);
   assert.equal(m2AfterP1Lock.match.placements.p1, null); // Strictly hidden before simultaneous reveal!
+  assert.equal(m2AfterP1Lock.match.players.p1.hand.length, 10); // Opponent MUST still see all 10 open cards (no remaining-5 leak!)
+  assert.deepEqual(
+    m2AfterP1Lock.match.players.p1.hand.map((c) => c.uid),
+    aliceOriginalHandUids
+  );
 
   // 6. Bob locks in 5 slots -> Simultaneous Reveal!
   const bobSlots = m2Decl.match.players.p2.hand.slice(0, 5).map((c) => ({ cardUid: c.uid, shieldElement: 'dark' }));

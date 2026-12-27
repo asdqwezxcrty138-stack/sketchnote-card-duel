@@ -108,6 +108,29 @@ test('Base: Purify negates Armor Break; Slot 5 Armor Break carries to Round 2 Sl
   assert.equal(m.players.p2.armorBreakTurns, 0);
 });
 
+test('Base Secrecy: Submitting P1 placement keeps P1 hand at 10 cards until P2 also locks in', () => {
+  const m = createMatchState({ p1Trait: 'none', p2Trait: 'none' });
+  startNewRound(m);
+  const origP1Uids = m.players.p1.hand.map((c) => c.uid);
+  const p1Slots = m.players.p1.hand.slice(0, 5).map((card) => ({ card, shieldElement: 'fire' }));
+  const r1 = submitPlacement(m, 'p1', p1Slots);
+  assert.equal(r1.valid, true);
+  assert.equal(m.phase, 'placement');
+  // P1 hand MUST still contain all 10 original cards so P2 cannot deduce P1's 5 hidden slots!
+  assert.equal(m.players.p1.hand.length, 10);
+  assert.deepEqual(
+    m.players.p1.hand.map((c) => c.uid),
+    origP1Uids
+  );
+  // Once P2 also locks in, simultaneous reveal removes placed 5 cards from both hands
+  const p2Slots = m.players.p2.hand.slice(0, 5).map((card) => ({ card, shieldElement: 'fire' }));
+  const r2 = submitPlacement(m, 'p2', p2Slots);
+  assert.equal(r2.valid, true);
+  assert.equal(m.phase, 'resolving');
+  assert.equal(m.players.p1.hand.length, 5);
+  assert.equal(m.players.p2.hand.length, 5);
+});
+
 console.log('=== 2. 月華一 v1.1 ===');
 
 test('Moon Ex1: Day reversal with Nightfall + Crescent 10-Moon Eclipse (23.6 dmg, -2.36 MaxHP)', () => {

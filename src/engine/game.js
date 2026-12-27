@@ -131,13 +131,15 @@ export function submitPlacement(match, pid, slotOrders) {
   if (!check.valid) return check;
   match.placements[pid] = slotOrders;
 
-  // Remove placed deck cards from hand (kept in placements; remaining unplayed go to discard at round end)
-  const p = match.players[pid];
-  const placedUids = new Set(slotOrders.map((o) => o.card.uid));
-  p.hand = p.hand.filter((c) => !placedUids.has(c.uid));
-  p.judgement.derivedHand = []; // unused derived judgement cards removed from game
-
+  // CRITICAL: Do NOT remove placed cards from p.hand until BOTH players have locked in!
+  // Otherwise the opponent can see which 5 cards remain in p.hand and deduce the 5 hidden slots!
   if (match.placements.p1 && match.placements.p2) {
+    for (const id of ['p1', 'p2']) {
+      const p = match.players[id];
+      const placedUids = new Set(match.placements[id].map((o) => o.card.uid));
+      p.hand = p.hand.filter((c) => !placedUids.has(c.uid));
+      p.judgement.derivedHand = []; // unused derived judgement cards removed from game
+    }
     match.phase = 'resolving';
     match.currentSlotIndex = 0;
   }

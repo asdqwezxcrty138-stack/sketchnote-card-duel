@@ -175,16 +175,17 @@ const remoteHandlers = {
           ui.slotModal = null;
         }
         if (enteringBattle) {
-          window.scrollTo({ top: 0, behavior: 'instant' });
+          render({ scrollTop: true, scrollLogBottom: true });
+        } else {
+          render({ scrollLogBottom: true });
         }
       } else {
         ui.match = null;
         ui.remote.lastSyncedRound = 0;
         ui.screen = 'lobby';
+        render({ scrollTop: true });
       }
-      render();
-      const logBox = document.querySelector('.log-list');
-      if (logBox) logBox.scrollTop = logBox.scrollHeight;
+      return;
     }
   },
 };
@@ -284,8 +285,7 @@ function startMatch() {
   resetDrafts();
   beginRoundFlow();
   sfx.reveal();
-  window.scrollTo({ top: 0, behavior: 'instant' });
-  render();
+  render({ scrollTop: true });
 }
 
 function beginRoundFlow() {
@@ -921,7 +921,7 @@ function renderTraitResources(p, pid, isSelfActive) {
       .map((ph, i) => {
         const info = MOON_PHASES[ph];
         const isCur = ui.match.phase === 'resolving' && ui.match.currentSlotIndex === i;
-        return `<span class="moon-dot ${ph} ${isCur ? 'active-slot' : ''}" title="第 ${i + 1} 格：${info.name}">#${i + 1}${info.short}</span>`;
+        return `<span class="moon-dot ${ph} ${isCur ? 'active-slot' : ''}" data-note-moon="${ph}" data-note-slot="${i + 1}">#${i + 1}${info.short}</span>`;
       })
       .join('');
     chips.push(`<span class="moon-phases-bar">${p.moon.isNight ? '【夜幕】' : '【白晝】'}${phasesHtml}</span>`);
@@ -1021,7 +1021,7 @@ function renderCardHtml(card, opts = {}) {
   let markHtml = '';
   if (card.mansionMark) {
     const m = MANSION_BY_ID[card.mansionMark];
-    markHtml = `<span class="card-mark-tag mansion" title="${m.desc}">★ ${m.name}</span>`;
+    markHtml = `<span class="card-mark-tag mansion">★ ${m.name}</span>`;
   } else if (card.vsMark) {
     markHtml = `<span class="card-mark-tag ${card.vsMark}">${card.vsMark === 'justice' ? '☀ 正義' : '⚔ 殺戮'}</span>`;
   } else if (card.causeMark) {
@@ -1031,7 +1031,10 @@ function renderCardHtml(card, opts = {}) {
   return `
     <div class="game-card ${compact ? 'compact' : ''} ${playable ? 'playable' : ''} ${used ? 'used' : ''} ${selected ? 'selected' : ''} ${derived ? 'derived' : ''}"
          ${playable ? `data-action="play-hand-card" data-pid="${pid}" data-uid="${card.uid}"` : ''}
-         title="${def.name}：${def.detail}">
+         data-note-card="${card.cardId}"
+         ${card.mansionMark ? `data-note-mansion="${card.mansionMark}"` : ''}
+         ${card.vsMark ? `data-note-vs="${card.vsMark}"` : ''}
+         ${card.causeMark ? `data-note-cause="${card.causeMark}"` : ''}>
       <div class="card-cat-bar ${def.category}"></div>
       ${getIconSvg(def.icon, compact ? 24 : 28)}
       <div class="card-title">${def.name}</div>
@@ -1051,11 +1054,18 @@ function isPlayerCurrentlyEditing(pid) {
 }
 
 function renderPlayerHud(pid, isTop) {
-  const p = ui.match.players[pid];
+  const m = ui.match;
+  const p = m.players[pid];
   const isEditingThis = isPlayerCurrentlyEditing(pid);
+  const isSelfLockedRemote = isRemoteBattle() && pid === ui.remote.yourPid && m.lockedStatus?.[pid];
   const hpPct = p.maxHp > 0 ? Math.max(0, Math.min(100, (p.hp / p.maxHp) * 100)) : 0;
   const soulPct = p.maxHp > 0 ? Math.max(0, Math.min(100, (p.chronos.soulBar / p.maxHp) * 100)) : 0;
-  const usedUids = isEditingThis ? getUsedCardUids(pid) : new Set();
+  // Only grey out own placed cards (NEVER grey out opponent's locked cards before simultaneous reveal!)
+  const usedUids = isEditingThis
+    ? getUsedCardUids(pid)
+    : isSelfLockedRemote && m.placements[pid]
+      ? new Set(m.placements[pid].map((o) => o?.card?.uid).filter(Boolean))
+      : new Set();
 
   const handCards = p.hand;
   const derivedCards = isEditingThis && p.judgement.derivedHand.length > 0 ? p.judgement.derivedHand : [];
@@ -1228,10 +1238,22 @@ function renderSlotBox(pid, slotIdx) {
     tags.push(`<span class="slot-mini-tag ${order.card.vsMark === 'slaughter' ? 'red' : ''}">${order.card.vsMark === 'justice' ? '正義' : '殺戮'}</span>`);
   }
 
+  const noteExtras = [];
+  if (order.shieldElement) noteExtras.push(`鎖定防守：${ELEMENTS[order.shieldElement].name}盾`);
+  if (order.repayDebt) noteExtras.push(`還債模式${order.targetTimeMark ? `（目標：時間標記${order.targetTimeMark === 1 ? '一' : '二'}）` : ''}`);
+  if (order.attackFruit) noteExtras.push(`附掛《攻擊．果》：${ELEMENTS[order.attackFruit.element].name} ${order.attackFruit.amount} 傷`);
+  if (order.defenseFruit) noteExtras.push(`附掛《防禦．果》：${order.defenseFruit.mode === 'physical' ? '物理防禦' : ELEMENTS[order.defenseFruit.mode].name + '防禦'}`);
+  if (order.useTianqing) noteExtras.push('宣告終結技【天傾】');
+
   return `
     <div class="slot-box filled ${targetCls}"
          ${isEditing ? `data-action="click-slot" data-pid="${pid}" data-slot="${slotIdx}"` : ''}
-         title="${isEditing ? (holdingCard ? '點擊替換此格卡牌' : '點擊修改設定或移除此牌') : def.detail}">
+         data-note-card="${order.card.cardId}"
+         ${order.card.mansionMark ? `data-note-mansion="${order.card.mansionMark}"` : ''}
+         ${order.card.vsMark ? `data-note-vs="${order.card.vsMark}"` : ''}
+         ${order.card.causeMark ? `data-note-cause="${order.card.causeMark}"` : ''}
+         ${noteExtras.length ? `data-note-extra="${noteExtras.join('｜').replace(/"/g, '&quot;')}"` : ''}
+         ${isEditing ? `data-note-hint="${holdingCard ? '點擊替換此格卡牌' : '點擊修改設定或退回手牌'}"` : ''}>
       ${getIconSvg(def.icon, 28)}
       <div class="card-title">${def.name}</div>
       ${tags.length ? `<div class="slot-meta-badges">${tags.join('')}</div>` : ''}
@@ -1716,7 +1738,7 @@ function renderDeckEditorModal() {
               const qty = deck[c.id] || 0;
               return `
               <div class="deck-row">
-                <div class="deck-row-info">
+                <div class="deck-row-info" data-note-card="${c.id}" style="cursor:help;">
                   ${getIconSvg(c.icon, 24)}
                   <div>
                     <div style="font-weight:700;font-size:0.88rem;">${c.name}</div>
@@ -1837,7 +1859,19 @@ function renderRulesModal() {
   `;
 }
 
-function render() {
+function render(opts = {}) {
+  // Capture scroll positions so clicking buttons (e.g. Deck Editor + / -) NEVER jumps back to top!
+  const prevModal = appEl.querySelector('.modal-card');
+  const savedModalScroll = prevModal && !opts.resetModalScroll ? prevModal.scrollTop : null;
+  const prevLog = appEl.querySelector('.log-list');
+  const savedLogScroll = prevLog ? prevLog.scrollTop : null;
+  const logWasAtBottom = prevLog
+    ? prevLog.scrollHeight - prevLog.scrollTop - prevLog.clientHeight < 28
+    : false;
+  const savedHandScrolls = Array.from(appEl.querySelectorAll('.hand-strip')).map((el) => el.scrollLeft);
+  const winX = window.scrollX;
+  const winY = window.scrollY;
+
   appEl.innerHTML = `
     ${renderTopbar()}
     ${ui.screen === 'lobby' ? renderLobby() : renderBattle()}
@@ -1852,7 +1886,175 @@ function render() {
         : ''
     }
   `;
+
+  // Restore scroll positions cleanly
+  const nextModal = appEl.querySelector('.modal-card');
+  if (nextModal && savedModalScroll !== null) {
+    nextModal.scrollTop = savedModalScroll;
+  }
+  const nextHands = appEl.querySelectorAll('.hand-strip');
+  nextHands.forEach((el, idx) => {
+    if (savedHandScrolls[idx] !== undefined) el.scrollLeft = savedHandScrolls[idx];
+  });
+  const nextLog = appEl.querySelector('.log-list');
+  if (nextLog) {
+    if (opts.scrollLogBottom || logWasAtBottom) {
+      nextLog.scrollTop = nextLog.scrollHeight;
+    } else if (savedLogScroll !== null) {
+      nextLog.scrollTop = savedLogScroll;
+    }
+  }
+  if (opts.scrollTop) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  } else {
+    window.scrollTo(winX, winY);
+  }
 }
+
+// =========================================================================
+// INDEPENDENT SKETCHNOTE STICKY-NOTE POPOVER (replaces OS native title tooltip)
+// =========================================================================
+
+const CATEGORY_LABELS = {
+  attack: '攻擊',
+  enchant: '附魔',
+  defense: '防禦',
+  heal: '回復',
+  control: '干擾',
+  utility: '輔助',
+  judgement: '審判牌',
+};
+
+let stickyEl = null;
+function ensureStickyNoteEl() {
+  if (!stickyEl && typeof document !== 'undefined') {
+    stickyEl = document.createElement('div');
+    stickyEl.id = 'card-sticky-note';
+    stickyEl.className = 'sticky-note-popover';
+    stickyEl.setAttribute('role', 'tooltip');
+    document.body.appendChild(stickyEl);
+  }
+  return stickyEl;
+}
+
+function hideStickyNote() {
+  if (stickyEl) stickyEl.classList.remove('visible');
+}
+
+function positionStickyNote(clientX, clientY) {
+  if (!stickyEl) return;
+  const pad = 14;
+  const rect = stickyEl.getBoundingClientRect();
+  const w = rect.width || 288;
+  const h = rect.height || 150;
+  let x = clientX + 16;
+  let y = clientY + 16;
+  if (x + w + pad > window.innerWidth) x = Math.max(pad, clientX - w - 16);
+  if (y + h + pad > window.innerHeight) y = Math.max(pad, clientY - h - 14);
+  stickyEl.style.left = `${x}px`;
+  stickyEl.style.top = `${y}px`;
+}
+
+function showStickyNoteForTarget(targetEl, clientX, clientY) {
+  const el = ensureStickyNoteEl();
+  if (!el) return;
+
+  const cardId = targetEl.dataset.noteCard;
+  const moonKey = targetEl.dataset.noteMoon;
+
+  if (cardId && CARDS[cardId]) {
+    const def = CARDS[cardId];
+    const extras = [];
+    if (targetEl.dataset.noteMansion && MANSION_BY_ID[targetEl.dataset.noteMansion]) {
+      const m = MANSION_BY_ID[targetEl.dataset.noteMansion];
+      extras.push(`<div><strong>★ 星宿印記【${m.name}】</strong>：${m.desc}（僅處於對應宮位時生效）</div>`);
+    }
+    if (targetEl.dataset.noteVs) {
+      extras.push(
+        targetEl.dataset.noteVs === 'justice'
+          ? '<div><strong>☀ 【正義】標記</strong>：打出獲得功德，防禦格擋成功附加【超渡】</div>'
+          : '<div><strong>⚔ 【殺戮】標記</strong>：打出獲得罪孽，攻擊命中附加【業火】</div>'
+      );
+    }
+    if (targetEl.dataset.noteCause) {
+      extras.push(
+        targetEl.dataset.noteCause === 'attack'
+          ? '<div><strong>⏳ 【攻擊．因】標記</strong>：可切換還債模式抵銷攻擊債務</div>'
+          : '<div><strong>⏳ 【防禦．因】標記</strong>：可切換還債模式 1 比 1 抵銷防禦債務</div>'
+      );
+    }
+    if (targetEl.dataset.noteExtra) {
+      for (const line of targetEl.dataset.noteExtra.split('｜')) {
+        extras.push(`<div>📌 ${line}</div>`);
+      }
+    }
+    if (targetEl.dataset.noteHint) {
+      extras.push(`<div style="color:var(--ink-soft);">💡 ${targetEl.dataset.noteHint}</div>`);
+    }
+
+    el.innerHTML = `
+      <div class="sticky-note-head">
+        ${getIconSvg(def.icon, 26)}
+        <div class="sticky-note-title">《${def.name}》</div>
+        <span class="sticky-note-cat">${CATEGORY_LABELS[def.category] || '卡牌'}</span>
+      </div>
+      <div class="sticky-note-body">${def.detail}</div>
+      ${extras.length ? `<div class="sticky-note-extra">${extras.join('')}</div>` : ''}
+    `;
+    el.classList.add('visible');
+    positionStickyNote(clientX, clientY);
+  } else if (moonKey && MOON_PHASES[moonKey]) {
+    const ph = MOON_PHASES[moonKey];
+    const slotNum = targetEl.dataset.noteSlot || '';
+    el.innerHTML = `
+      <div class="sticky-note-head">
+        ${getIconSvg('moon', 24)}
+        <div class="sticky-note-title">第 ${slotNum} 格：【${ph.name}】</div>
+        <span class="sticky-note-cat">月相</span>
+      </div>
+      <div class="sticky-note-body">
+        固定基礎傷害倍率：<strong>×${ph.mult}</strong><br/>
+        暗屬性抗閃避：<strong>${Math.round(ph.antiDodge * 100)}%</strong><br/>
+        格末自動《蓄能》：<strong>+${ph.charge} 層【月】</strong>
+        ${ph.pierceDark ? '<br/><strong>★ 滿月專屬：暗傷無視暗屬性盾且不反傷</strong>' : ''}
+      </div>
+    `;
+    el.classList.add('visible');
+    positionStickyNote(clientX, clientY);
+  }
+}
+
+let activeNoteTarget = null;
+appEl.addEventListener('pointerover', (e) => {
+  const target = e.target.closest('[data-note-card], [data-note-moon]');
+  if (target) {
+    activeNoteTarget = target;
+    showStickyNoteForTarget(target, e.clientX, e.clientY);
+  }
+});
+appEl.addEventListener('pointermove', (e) => {
+  const target = e.target.closest('[data-note-card], [data-note-moon]');
+  if (!target) {
+    if (activeNoteTarget) {
+      activeNoteTarget = null;
+      hideStickyNote();
+    }
+    return;
+  }
+  if (target !== activeNoteTarget) {
+    activeNoteTarget = target;
+    showStickyNoteForTarget(target, e.clientX, e.clientY);
+  } else {
+    positionStickyNote(e.clientX, e.clientY);
+  }
+});
+appEl.addEventListener('pointerleave', () => {
+  activeNoteTarget = null;
+  hideStickyNote();
+});
+appEl.addEventListener('pointerdown', () => {
+  hideStickyNote();
+});
 
 // =========================================================================
 // EVENT DELEGATION
@@ -1928,8 +2130,7 @@ appEl.addEventListener('click', (e) => {
   } else if (action === 'back-lobby') {
     stopAutoPlay();
     ui.screen = 'lobby';
-    window.scrollTo({ top: 0, behavior: 'instant' });
-    render();
+    render({ scrollTop: true });
   } else if (action === 'toggle-fb-config') {
     ui.remote.showFbConfig = !ui.remote.showFbConfig;
     render();

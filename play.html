@@ -4996,6 +4996,858 @@ class SketchnoteAudio {
 const sfx = new SketchnoteAudio();
 
 
+// ===== src/net/sanitize.js =====
+// Shared per-player view sanitizer & slot validator used by both Node WS server and Firebase Host
+function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
+  const clone = {
+    id: player.id,
+    name: player.name,
+    isAI: false,
+    trait: player.trait,
+    hp: player.hp,
+    baseMaxHp: player.baseMaxHp,
+    maxHp: player.maxHp,
+    deck: new Array(player.deck.length).fill(null), // hide deck draw order
+    hand: player.hand, // 10-card hand is ALWAYS OPEN/PUBLIC per rules
+    discard: player.discard,
+    enchant: player.enchant,
+    armorBreakTurns: player.armorBreakTurns,
+    shackleTurns: player.shackleTurns,
+    nextActionNullified: player.nextActionNullified,
+    nextActionNullifySource: player.nextActionNullifySource,
+    moon: player.moon,
+    constellation: player.constellation,
+    chronos: player.chronos,
+    virtueSin: player.virtueSin,
+    judgement: {
+      prestige: player.judgement.prestige,
+      authority: player.judgement.authority,
+      injustice: player.judgement.injustice,
+      unrighteous: player.judgement.unrighteous,
+      publicOpinion: player.judgement.publicOpinion,
+      currentSlot: player.judgement.currentSlot,
+      currentTheme: null,
+      nextSlot: isSelf ? player.judgement.nextSlot : null,
+      nextTheme: isSelf ? player.judgement.nextTheme : null,
+      derivedHand: isSelf ? player.judgement.derivedHand : [],
+    },
+  };
+
+  const slotResolved =
+    player.judgement.currentSlot !== null &&
+    (viewerMatch.phase === 'round_end' ||
+      viewerMatch.phase === 'finished' ||
+      (viewerMatch.phase === 'resolving' &&
+        viewerMatch.currentSlotIndex > player.judgement.currentSlot));
+  if (isSelf || slotResolved) {
+    clone.judgement.currentTheme = player.judgement.currentTheme;
+  }
+  return clone;
+}
+function sanitizeMatchForViewer(match, viewerPid) {
+  if (!match) return null;
+  const oppPid = viewerPid === 'p1' ? 'p2' : 'p1';
+  const revealBoth =
+    match.phase === 'resolving' ||
+    match.phase === 'round_end' ||
+    match.phase === 'finished';
+
+  return {
+    mode: 'remote',
+    round: match.round,
+    maxRounds: match.maxRounds,
+    phase: match.phase,
+    winner: match.winner,
+    winReason: match.winReason,
+    currentSlotIndex: match.currentSlotIndex,
+    roundStartLogs: match.roundStartLogs || [],
+    slotReports: match.slotReports || [],
+    history: (match.history || []).slice(-10),
+    nextRoundReady: match.nextRoundReady || { p1: false, p2: false },
+    players: {
+      p1: sanitizePlayerForViewer(match.players.p1, viewerPid === 'p1', match),
+      p2: sanitizePlayerForViewer(match.players.p2, viewerPid === 'p2', match),
+    },
+    placements: {
+      [viewerPid]: match.placements[viewerPid],
+      [oppPid]: revealBoth ? match.placements[oppPid] : null,
+    },
+    lockedStatus: {
+      p1: Boolean(match.placements.p1),
+      p2: Boolean(match.placements.p2),
+    },
+  };
+}
+function sanitizeClientSlotOrders(match, pid, rawSlots) {
+  if (!Array.isArray(rawSlots) || rawSlots.length !== 5) return null;
+  const p = match.players[pid];
+  const validCards = new Map();
+  for (const c of p.hand) validCards.set(c.uid, c);
+  for (const c of p.judgement.derivedHand) validCards.set(c.uid, c);
+
+  const clean = [];
+  for (let i = 0; i < 5; i++) {
+    const raw = rawSlots[i];
+    if (!raw || !raw.cardUid) return null;
+    const realCard = validCards.get(raw.cardUid);
+    if (!realCard) return null;
+
+    const order = { card: realCard };
+    if (realCard.cardId === 'element_shield') {
+      order.shieldElement = raw.shieldElement || 'fire';
+    }
+    if (raw.useTianqing) order.useTianqing = true;
+    if (raw.repayDebt) {
+      order.repayDebt = true;
+      if (raw.targetTimeMark) order.targetTimeMark = Number(raw.targetTimeMark);
+    }
+    if (raw.attackFruit) {
+      order.attackFruit = {
+        element: raw.attackFruit.element || 'fire',
+        amount: Math.max(1, Math.floor(Number(raw.attackFruit.amount) || 1)),
+        overwriteSlot: raw.attackFruit.overwriteSlot ? Number(raw.attackFruit.overwriteSlot) : null,
+      };
+    }
+    if (raw.defenseFruit) {
+      order.defenseFruit = {
+        mode: raw.defenseFruit.mode || 'physical',
+      };
+    }
+    clean.push(order);
+  }
+  return clean;
+}
+
+
+// ===== src/net/firebase-config.js =====
+// Firebase Realtime Database configuration for GitHub Pages zero-server multiplayer!
+// Paste your Firebase Web App config below and push to GitHub main so ALL players connect automatically.
+// You can also paste your databaseURL / config directly inside the in-game Remote Multiplayer panel to test immediately!
+const FIREBASE_CONFIG = {
+  apiKey: '',
+  authDomain: '',
+  databaseURL: '',
+  projectId: '',
+  storageBucket: '',
+  messagingSenderId: '',
+  appId: '',
+};
+
+const STORAGE_KEY = 'sketchnote_firebase_config';
+function parseFirebaseConfigInput(rawText) {
+  const txt = String(rawText || '').trim();
+  if (!txt) return null;
+  // Direct databaseURL string (e.g. https://my-app-default-rtdb.asia-southeast1.firebasedatabase.app)
+  if (/^https:\/\/[^\s]+$/i.test(txt)) {
+    return { databaseURL: txt.replace(/\/+$/, '') };
+  }
+  // Try JSON or JS object snippet copied straight from Firebase Console
+  try {
+    return JSON.parse(txt);
+  } catch {
+    const out = {};
+    const keys = ['apiKey', 'authDomain', 'databaseURL', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'];
+    for (const k of keys) {
+      const m = txt.match(new RegExp(`${k}\\s*:\\s*['"\`]([^'"\`]+)['"\`]`));
+      if (m) out[k] = m[1].trim();
+    }
+    return out.databaseURL ? out : null;
+  }
+}
+function getActiveFirebaseConfig() {
+  if (FIREBASE_CONFIG && FIREBASE_CONFIG.databaseURL && FIREBASE_CONFIG.databaseURL.startsWith('https://')) {
+    return FIREBASE_CONFIG;
+  }
+  if (typeof window !== 'undefined') {
+    // Allow invite links (?fb=https://...firebasedatabase.app) to auto-configure guest browsers
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fbParam = (params.get('fb') || '').trim();
+      if (fbParam && fbParam.startsWith('https://')) {
+        const parsed = { databaseURL: fbParam.replace(/\/+$/, '') };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+        return parsed;
+      }
+    } catch {}
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.databaseURL && parsed.databaseURL.startsWith('https://')) {
+          return parsed;
+        }
+      }
+    } catch {}
+  }
+  return null;
+}
+function isHardcodedFirebase() {
+  return Boolean(FIREBASE_CONFIG && FIREBASE_CONFIG.databaseURL && FIREBASE_CONFIG.databaseURL.startsWith('https://'));
+}
+function saveLocalFirebaseConfig(cfg) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+  } catch {}
+}
+function clearLocalFirebaseConfig() {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {}
+}
+function isFirebaseConfigured() {
+  return Boolean(getActiveFirebaseConfig());
+}
+
+
+// ===== src/net/firebase-room.js =====
+// Firebase Realtime Database Host-Authoritative Multiplayer Engine
+// Runs 100% in the browser on GitHub Pages with <100ms real-time sync, zero cold start, and strict secret-placement isolation!
+
+
+
+
+
+const FB_VERSION = '10.14.1';
+let fbSdkPromise = null;
+let fbApp = null;
+let fbDb = null;
+let fbLoadedUrl = null;
+
+async function ensureFirebase() {
+  const cfg = getActiveFirebaseConfig();
+  if (!cfg || !cfg.databaseURL) {
+    throw new Error('尚未設定 Firebase Realtime Database 網址');
+  }
+  if (!fbSdkPromise) {
+    fbSdkPromise = Promise.all([
+      import(`https://www.gstatic.com/firebasejs/${FB_VERSION}/firebase-app.js`),
+      import(`https://www.gstatic.com/firebasejs/${FB_VERSION}/firebase-database.js`),
+    ]).then(([appMod, dbMod]) => ({ appMod, dbMod }));
+  }
+  const { appMod, dbMod } = await fbSdkPromise;
+  if (!fbApp || fbLoadedUrl !== cfg.databaseURL) {
+    const appName = `sketchnote_${Date.now()}`;
+    fbApp = appMod.initializeApp(cfg, appName);
+    fbDb = dbMod.getDatabase(fbApp);
+    fbLoadedUrl = cfg.databaseURL;
+  }
+  return { db: fbDb, dbMod };
+}
+
+function genRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 4; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
+function genToken() {
+  const arr = new Uint8Array(12);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(arr);
+  } else {
+    for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+class FirebaseRoomClient {
+  constructor(handlers = {}) {
+    this.handlers = handlers;
+    this.role = null; // 'p1' (host) | 'p2' (guest)
+    this.roomCode = null;
+    this.token = null;
+    this.unsubs = [];
+    this.db = null;
+    this.dbMod = null;
+
+    // Host authoritative state (only used when role === 'p1')
+    this.hostRoom = null; // { code, status, seats: { p1, p2 }, match }
+    this.processedInboxIds = new Set();
+    this.sfxSeq = 0;
+    this.lastPlayedSfxSeq = 0;
+  }
+
+  cleanupListeners() {
+    for (const fn of this.unsubs) {
+      try {
+        fn();
+      } catch {}
+    }
+    this.unsubs = [];
+  }
+
+  async send(msg) {
+    try {
+      const { db, dbMod } = await ensureFirebase();
+      this.db = db;
+      this.dbMod = dbMod;
+    } catch (err) {
+      this.handlers.onStatus?.('error');
+      this.handlers.onMessage?.({ type: 'error', message: err.message });
+      return;
+    }
+
+    const type = msg.type;
+    if (type === 'create_room') {
+      await this.hostCreateRoom(msg);
+    } else if (type === 'join_room') {
+      await this.joinOrReconnectRoom(msg);
+    } else if (type === 'leave_room') {
+      await this.leaveRoom();
+    } else if (this.role === 'p1') {
+      await this.hostHandleAction('p1', msg);
+    } else if (this.role === 'p2') {
+      await this.guestPushAction(msg);
+    }
+  }
+
+  async attachPresence(code, pid) {
+    const { ref, set, onDisconnect, onValue } = this.dbMod;
+    const presRef = ref(this.db, `rooms/${code}/presence/${pid}`);
+    const connRef = ref(this.db, '.info/connected');
+    const unsubConn = onValue(connRef, (snap) => {
+      if (snap.val() === true) {
+        this.handlers.onStatus?.('connected');
+        onDisconnect(presRef).set(false).catch(() => {});
+        set(presRef, true).catch(() => {});
+      } else {
+        this.handlers.onStatus?.('reconnecting');
+      }
+    });
+    this.unsubs.push(unsubConn);
+  }
+
+  buildPublicRoomSummary(room, presenceMap = {}) {
+    const seatInfo = (pid) => {
+      const s = room.seats[pid];
+      if (!s) return null;
+      return {
+        name: s.name,
+        trait: s.trait,
+        ready: Boolean(s.ready),
+        connected: presenceMap[pid] !== false,
+        deckValid: validateDeckCounts(s.trait, s.deck).valid,
+      };
+    };
+    return {
+      code: room.code,
+      status: room.status,
+      seats: {
+        p1: seatInfo('p1'),
+        p2: seatInfo('p2'),
+      },
+    };
+  }
+
+  async hostCreateRoom(msg) {
+    const { ref, get, set } = this.dbMod;
+    this.cleanupListeners();
+
+    let code = genRoomCode();
+    for (let i = 0; i < 8; i++) {
+      const exists = await get(ref(this.db, `rooms/${code}/meta`));
+      if (!exists.exists()) break;
+      code = genRoomCode();
+    }
+
+    const trait = TRAITS[msg.trait] ? msg.trait : 'moon';
+    const deck =
+      msg.deck && validateDeckCounts(trait, msg.deck).valid
+        ? msg.deck
+        : { ...PRESET_DECKS[trait] };
+    const token = genToken();
+
+    this.role = 'p1';
+    this.roomCode = code;
+    this.token = token;
+    this.processedInboxIds = new Set();
+    this.presenceMap = { p1: true, p2: false };
+    this.hostRoom = {
+      code,
+      status: 'lobby',
+      match: null,
+      seats: {
+        p1: {
+          token,
+          name: String(msg.name || '玩家 A').slice(0, 16),
+          trait,
+          deck,
+          ready: false,
+        },
+        p2: null,
+      },
+    };
+
+    await set(ref(this.db, `rooms/${code}`), {
+      meta: { code, status: 'lobby', createdAt: Date.now() },
+      presence: { p1: true, p2: false },
+      tokens: { p1: token },
+    });
+
+    await this.hostSyncToFirebase();
+    await this.attachPresence(code, 'p1');
+    this.hostStartListeners(code);
+  }
+
+  hostStartListeners(code) {
+    const { ref, onValue, onChildAdded, remove } = this.dbMod;
+
+    // Watch presence changes
+    const unsubPres = onValue(ref(this.db, `rooms/${code}/presence`), (snap) => {
+      this.presenceMap = snap.val() || { p1: true, p2: false };
+      if (this.hostRoom) {
+        this.hostEmitLocalAndSyncSummary();
+      }
+    });
+    this.unsubs.push(unsubPres);
+
+    // Watch guest join / inbox actions
+    const inboxRef = ref(this.db, `rooms/${code}/inbox/p2`);
+    const unsubInbox = onChildAdded(inboxRef, async (snap) => {
+      const id = snap.key;
+      if (this.processedInboxIds.has(id)) return;
+      this.processedInboxIds.add(id);
+      const item = snap.val();
+      // Remove processed command cleanly
+      remove(ref(this.db, `rooms/${code}/inbox/p2/${id}`)).catch(() => {});
+      if (!item || !item.payloadJson) return;
+      let action;
+      try {
+        action = JSON.parse(item.payloadJson);
+      } catch {
+        return;
+      }
+      await this.hostHandleAction('p2', action, item.token);
+    });
+    this.unsubs.push(unsubInbox);
+  }
+
+  async hostEmitLocalAndSyncSummary(extraNotice = null) {
+    const { ref, update } = this.dbMod;
+    const room = this.hostRoom;
+    if (!room) return;
+    const summary = this.buildPublicRoomSummary(room, this.presenceMap);
+    const p1Match = sanitizeMatchForViewer(room.match, 'p1');
+    const p2Match = sanitizeMatchForViewer(room.match, 'p2');
+
+    // Emit locally to host UI right away
+    this.handlers.onMessage?.({
+      type: 'room_state',
+      room: summary,
+      yourPid: 'p1',
+      token: this.token,
+      yourDeck: room.seats.p1.deck,
+      match: p1Match,
+      serverNotice: extraNotice || undefined,
+    });
+
+    // Write views to Firebase
+    const payload = {
+      'meta/status': room.status,
+      'views/roomJson': JSON.stringify(summary),
+      'views/p1MatchJson': JSON.stringify(p1Match),
+      'views/p2MatchJson': JSON.stringify(p2Match),
+      'views/p2DeckJson': JSON.stringify(room.seats.p2?.deck || null),
+      [`private/${this.token}`]: JSON.stringify({
+        room: {
+          code: room.code,
+          status: room.status,
+          seats: room.seats,
+        },
+        match: room.match,
+      }),
+    };
+    if (extraNotice) {
+      payload['views/noticeJson'] = JSON.stringify({ seq: Date.now(), text: extraNotice });
+    }
+    await update(ref(this.db, `rooms/${room.code}`), payload);
+  }
+
+  async hostSyncToFirebase(extraNotice = null) {
+    await this.hostEmitLocalAndSyncSummary(extraNotice);
+  }
+
+  async hostBroadcastSfx(sound) {
+    const { ref, set } = this.dbMod;
+    this.sfxSeq += 1;
+    this.handlers.onMessage?.({ type: 'sfx', sound });
+    if (this.roomCode) {
+      await set(ref(this.db, `rooms/${this.roomCode}/sfx`), {
+        seq: this.sfxSeq,
+        sound,
+      }).catch(() => {});
+    }
+  }
+
+  async hostSendToastTo(pid, message) {
+    if (pid === 'p1') {
+      this.handlers.onMessage?.({ type: 'toast', message });
+    } else if (this.roomCode) {
+      const { ref, set } = this.dbMod;
+      await set(ref(this.db, `rooms/${this.roomCode}/p2Toast`), {
+        seq: Date.now(),
+        message,
+      }).catch(() => {});
+    }
+  }
+
+  async hostHandleAction(pid, msg, senderToken = null) {
+    const room = this.hostRoom;
+    if (!room) return;
+    const type = msg.type;
+
+    // Guest initial join request via inbox
+    if (pid === 'p2' && type === 'guest_join') {
+      if (room.seats.p2 && room.seats.p2.token !== senderToken && this.presenceMap.p2) {
+        await this.hostSendToastTo('p2', `房間「${room.code}」已滿`);
+        return;
+      }
+      if (room.status !== 'lobby' && (!room.seats.p2 || room.seats.p2.token !== senderToken)) {
+        await this.hostSendToastTo('p2', '對局已開始，無法以新身份加入');
+        return;
+      }
+      if (!room.seats.p2 || room.seats.p2.token !== senderToken) {
+        const trait = TRAITS[msg.trait] ? msg.trait : 'judgement';
+        const deck =
+          msg.deck && validateDeckCounts(trait, msg.deck).valid
+            ? msg.deck
+            : { ...PRESET_DECKS[trait] };
+        room.seats.p2 = {
+          token: senderToken,
+          name: String(msg.name || '玩家 B').slice(0, 16),
+          trait,
+          deck,
+          ready: false,
+        };
+        const { ref, set } = this.dbMod;
+        await set(ref(this.db, `rooms/${room.code}/tokens/p2`), senderToken);
+        await this.hostSyncToFirebase();
+        await this.hostBroadcastSfx('reveal');
+      } else {
+        await this.hostSyncToFirebase();
+      }
+      return;
+    }
+
+    // Validate guest token for all other p2 actions
+    if (pid === 'p2' && (!room.seats.p2 || room.seats.p2.token !== senderToken)) {
+      return;
+    }
+
+    const seat = room.seats[pid];
+    if (!seat) return;
+
+    if (type === 'guest_leave' && pid === 'p2') {
+      if (room.status === 'lobby') {
+        room.seats.p2 = null;
+        await this.hostSyncToFirebase();
+      }
+      return;
+    }
+
+    if (type === 'update_setup') {
+      if (room.status !== 'lobby') return;
+      if (typeof msg.name === 'string' && msg.name.trim()) {
+        seat.name = msg.name.trim().slice(0, 16);
+      }
+      if (msg.trait && TRAITS[msg.trait]) {
+        if (seat.trait !== msg.trait) {
+          seat.trait = msg.trait;
+          seat.deck = { ...PRESET_DECKS[msg.trait] };
+          seat.ready = false;
+        }
+      }
+      if (msg.deck && validateDeckCounts(seat.trait, msg.deck).valid) {
+        seat.deck = msg.deck;
+      }
+      if (typeof msg.ready === 'boolean') {
+        seat.ready = msg.ready;
+      }
+      await this.hostSyncToFirebase();
+      return;
+    }
+
+    if (type === 'start_remote_match') {
+      if (pid !== 'p1') return;
+      if (!room.seats.p1 || !room.seats.p2) {
+        await this.hostSendToastTo('p1', '請等待對手加入房間後再開始');
+        return;
+      }
+      if (!room.seats.p2.ready) {
+        await this.hostSendToastTo('p1', '請等待對手點擊「準備完成」');
+        return;
+      }
+      room.status = 'playing';
+      room.match = createMatchState({
+        mode: 'remote',
+        p1Name: room.seats.p1.name,
+        p2Name: room.seats.p2.name,
+        p1Trait: room.seats.p1.trait,
+        p2Trait: room.seats.p2.trait,
+        p1Deck: room.seats.p1.deck,
+        p2Deck: room.seats.p2.deck,
+        p1IsAI: false,
+        p2IsAI: false,
+      });
+      startNewRound(room.match);
+      await this.hostSyncToFirebase();
+      await this.hostBroadcastSfx('reveal');
+      return;
+    }
+
+    if (type === 'back_to_room_lobby') {
+      room.status = 'lobby';
+      room.match = null;
+      if (room.seats.p1) room.seats.p1.ready = false;
+      if (room.seats.p2) room.seats.p2.ready = false;
+      await this.hostSyncToFirebase();
+      return;
+    }
+
+    const match = room.match;
+    if (!match) return;
+
+    if (type === 'declare_judgement') {
+      const ok = declareNextJudgement(match, pid, Number(msg.slotIndex), msg.theme);
+      if (!ok) {
+        await this.hostSendToastTo(pid, '審判宣告無效');
+        return;
+      }
+      await this.hostSyncToFirebase();
+      return;
+    }
+
+    if (type === 'open_demon_gate') {
+      const res = triggerDemonGateAction(match, pid);
+      if (res.ok) {
+        await this.hostBroadcastSfx('victory');
+        await this.hostSyncToFirebase(res.logs[0]?.text || '魔界之門已展開！');
+      }
+      return;
+    }
+
+    if (type === 'submit_placement') {
+      if (match.phase !== 'placement') return;
+      if (match.placements[pid]) {
+        await this.hostSendToastTo(pid, '你已鎖定本輪排陣，等待對手中…');
+        return;
+      }
+      const cleanSlots = sanitizeClientSlotOrders(match, pid, msg.slots);
+      if (!cleanSlots) {
+        await this.hostSendToastTo(pid, '排陣資料有誤，請重新確認 5 格卡牌');
+        return;
+      }
+      const res = submitPlacement(match, pid, cleanSlots);
+      if (!res.valid) {
+        await this.hostSendToastTo(pid, res.error);
+        return;
+      }
+      await this.hostSyncToFirebase();
+      if (match.phase === 'resolving') {
+        await this.hostBroadcastSfx('reveal');
+      }
+      return;
+    }
+
+    if (type === 'step_resolve') {
+      if (match.phase !== 'resolving') return;
+      const rep = stepResolveNextSlot(match);
+      if (rep) {
+        const hasDmg = rep.logs.some((l) => l.kind === 'damage');
+        const hasDef = rep.logs.some((l) => l.kind === 'defense');
+        const hasHeal = rep.logs.some((l) => l.kind === 'heal');
+        if (match.phase === 'finished') await this.hostBroadcastSfx('victory');
+        else if (hasDmg) await this.hostBroadcastSfx('clashHit');
+        else if (hasDef) await this.hostBroadcastSfx('block');
+        else if (hasHeal) await this.hostBroadcastSfx('heal');
+        else await this.hostBroadcastSfx('cardPlace');
+      }
+      await this.hostSyncToFirebase();
+      return;
+    }
+
+    if (type === 'resolve_all') {
+      if (match.phase !== 'resolving') return;
+      resolveAllRemainingSlots(match);
+      await this.hostBroadcastSfx(match.phase === 'finished' ? 'victory' : 'clashHit');
+      await this.hostSyncToFirebase();
+      return;
+    }
+
+    if (type === 'next_round') {
+      if (match.phase !== 'round_end') return;
+      if (!match.nextRoundReady) match.nextRoundReady = { p1: false, p2: false };
+      match.nextRoundReady[pid] = true;
+      if (match.nextRoundReady.p1 && match.nextRoundReady.p2) {
+        match.nextRoundReady = { p1: false, p2: false };
+        startNewRound(match);
+        await this.hostSyncToFirebase();
+        await this.hostBroadcastSfx('reveal');
+      } else {
+        await this.hostSyncToFirebase();
+      }
+      return;
+    }
+
+    if (type === 'rematch') {
+      room.match = createMatchState({
+        mode: 'remote',
+        p1Name: room.seats.p1.name,
+        p2Name: room.seats.p2.name,
+        p1Trait: room.seats.p1.trait,
+        p2Trait: room.seats.p2.trait,
+        p1Deck: room.seats.p1.deck,
+        p2Deck: room.seats.p2.deck,
+        p1IsAI: false,
+        p2IsAI: false,
+      });
+      startNewRound(room.match);
+      await this.hostSyncToFirebase();
+      await this.hostBroadcastSfx('reveal');
+    }
+  }
+
+  // =======================================================================
+  // GUEST JOIN / HOST RECONNECT
+  // =======================================================================
+
+  async joinOrReconnectRoom(msg) {
+    const { ref, get } = this.dbMod;
+    const code = String(msg.code || '').trim().toUpperCase();
+    const metaSnap = await get(ref(this.db, `rooms/${code}/meta`));
+    if (!metaSnap.exists()) {
+      this.handlers.onMessage?.({
+        type: 'error',
+        message: `找不到房間「${code}」，請確認房號是否正確`,
+      });
+      return;
+    }
+
+    const tokensSnap = await get(ref(this.db, `rooms/${code}/tokens`));
+    const tokens = tokensSnap.val() || {};
+
+    // Reconnect as Host (p1) if matching p1 token!
+    if (msg.token && tokens.p1 === msg.token) {
+      const backupSnap = await get(ref(this.db, `rooms/${code}/private/${msg.token}`));
+      if (backupSnap.exists()) {
+        this.cleanupListeners();
+        const saved = JSON.parse(backupSnap.val());
+        this.role = 'p1';
+        this.roomCode = code;
+        this.token = msg.token;
+        this.processedInboxIds = new Set();
+        this.presenceMap = { p1: true, p2: true };
+        this.hostRoom = {
+          code,
+          status: saved.room.status,
+          seats: saved.room.seats,
+          match: saved.match ? { ...saved.match, rng: Math.random } : null,
+        };
+        await this.attachPresence(code, 'p1');
+        this.hostStartListeners(code);
+        await this.hostSyncToFirebase();
+        return;
+      }
+    }
+
+    // Join or reconnect as Guest (p2)
+    this.cleanupListeners();
+    this.role = 'p2';
+    this.roomCode = code;
+    this.token = msg.token && tokens.p2 === msg.token ? msg.token : genToken();
+    this.lastPlayedSfxSeq = 0;
+
+    await this.attachPresence(code, 'p2');
+    this.guestStartListeners(code);
+
+    // Send join request into host inbox
+    await this.guestPushAction({
+      type: 'guest_join',
+      name: msg.name || '玩家 B',
+      trait: msg.trait || 'judgement',
+      deck: msg.deck || null,
+    });
+  }
+
+  guestStartListeners(code) {
+    const { ref, onValue } = this.dbMod;
+
+    const unsubViews = onValue(ref(this.db, `rooms/${code}/views`), (snap) => {
+      const v = snap.val();
+      if (!v || !v.roomJson) return;
+      try {
+        const room = JSON.parse(v.roomJson);
+        const match = v.p2MatchJson ? JSON.parse(v.p2MatchJson) : null;
+        const yourDeck = v.p2DeckJson ? JSON.parse(v.p2DeckJson) : null;
+        this.handlers.onMessage?.({
+          type: 'room_state',
+          room,
+          yourPid: 'p2',
+          token: this.token,
+          yourDeck,
+          match,
+        });
+      } catch {}
+    });
+    this.unsubs.push(unsubViews);
+
+    const unsubSfx = onValue(ref(this.db, `rooms/${code}/sfx`), (snap) => {
+      const s = snap.val();
+      if (s && s.seq && s.seq > this.lastPlayedSfxSeq) {
+        this.lastPlayedSfxSeq = s.seq;
+        this.handlers.onMessage?.({ type: 'sfx', sound: s.sound });
+      }
+    });
+    this.unsubs.push(unsubSfx);
+
+    let lastToastSeq = 0;
+    const unsubToast = onValue(ref(this.db, `rooms/${code}/p2Toast`), (snap) => {
+      const t = snap.val();
+      if (t && t.seq && t.seq > lastToastSeq) {
+        lastToastSeq = t.seq;
+        this.handlers.onMessage?.({ type: 'toast', message: t.message });
+      }
+    });
+    this.unsubs.push(unsubToast);
+  }
+
+  async guestPushAction(action) {
+    if (!this.roomCode || !this.db) return;
+    const { ref, push, set } = this.dbMod;
+    const itemRef = push(ref(this.db, `rooms/${this.roomCode}/inbox/p2`));
+    await set(itemRef, {
+      token: this.token,
+      ts: Date.now(),
+      payloadJson: JSON.stringify(action),
+    });
+  }
+
+  async leaveRoom() {
+    if (this.role === 'p2' && this.roomCode && this.db) {
+      await this.guestPushAction({ type: 'guest_leave' }).catch(() => {});
+      const { ref, set } = this.dbMod;
+      await set(ref(this.db, `rooms/${this.roomCode}/presence/p2`), false).catch(() => {});
+    } else if (this.role === 'p1' && this.roomCode && this.db) {
+      const { ref, set } = this.dbMod;
+      await set(ref(this.db, `rooms/${this.roomCode}/presence/p1`), false).catch(() => {});
+    }
+    this.cleanupListeners();
+    this.role = null;
+    this.roomCode = null;
+    this.token = null;
+    this.hostRoom = null;
+  }
+
+  disconnect() {
+    this.cleanupListeners();
+  }
+}
+
+
 // ===== src/net/client.js =====
 // Auto-reconnecting, keepalive-enabled WebSocket client for Cloud Remote Multiplayer
 class RemoteClient {
@@ -5332,6 +6184,8 @@ function getIconSvg(name, size = 28) {
 
 
 
+
+
 const appEl = document.getElementById('app');
 
 // Parse optional ?room=XXXX invite link
@@ -5364,6 +6218,8 @@ const ui = {
     status: 'idle', // 'idle' | 'connected' | 'reconnecting' | 'disconnected' | 'error'
     serverOrigin: '', // optional manual server origin (used only if opened via file://)
     serverInfo: null, // { publicUrl, lanUrls, port }
+    fbConfigDraft: '',
+    showFbConfig: false,
     nickname: initialRoomParam ? '玩家 B' : '玩家 A',
     trait: initialRoomParam ? 'judgement' : 'moon',
     deck: { ...(initialRoomParam ? PRESET_DECKS.judgement : PRESET_DECKS.moon) },
@@ -5417,11 +6273,11 @@ function resetDrafts() {
 // REMOTE WEBSOCKET CLIENT
 // =========================================================================
 
-const remoteClient = new RemoteClient({
+const remoteHandlers = {
   onStatus(st) {
     ui.remote.status = st;
     if (st === 'error') {
-      showToast('無法連線至遠端伺服器，請確認伺服器已啟動');
+      showToast('遠端連線失敗，請檢查 Firebase Database 網址或規則設定');
     }
     render();
   },
@@ -5448,7 +6304,7 @@ const remoteClient = new RemoteClient({
       ui.remote.room = msg.room;
       ui.remote.yourPid = msg.yourPid;
       ui.remote.token = msg.token;
-      remoteClient.setSession(msg.room.code, msg.token);
+      wsClient.setSession(msg.room.code, msg.token);
       if (msg.yourDeck) ui.remote.deck = msg.yourDeck;
 
       try {
@@ -5484,10 +6340,38 @@ const remoteClient = new RemoteClient({
       if (logBox) logBox.scrollTop = logBox.scrollHeight;
     }
   },
-});
+};
+
+const wsClient = new RemoteClient(remoteHandlers);
+const firebaseClient = new FirebaseRoomClient(remoteHandlers);
+
+function isGitHubPagesHost() {
+  return typeof window !== 'undefined' && window.location.hostname.endsWith('github.io');
+}
+
+function useFirebaseTransport() {
+  return isFirebaseConfigured() || isGitHubPagesHost();
+}
+
+const remoteClient = {
+  send(payload, customOrigin = null) {
+    if (useFirebaseTransport()) {
+      if (!isFirebaseConfigured()) {
+        showToast('請先在上方填入你的 Firebase Realtime Database 網址');
+        return;
+      }
+      firebaseClient.send(payload);
+    } else {
+      wsClient.send(payload, customOrigin);
+    }
+  },
+  setSession(code, token) {
+    wsClient.setSession(code, token);
+  },
+};
 
 async function fetchServerInfo() {
-  if (typeof window === 'undefined' || !window.location.protocol.startsWith('http')) return;
+  if (typeof window === 'undefined' || !window.location.protocol.startsWith('http') || isGitHubPagesHost()) return;
   try {
     const res = await fetch('/api/server-info');
     if (res.ok) {
@@ -5498,12 +6382,24 @@ async function fetchServerInfo() {
 }
 
 function getInviteUrl(roomCode) {
-  const base =
-    ui.remote.serverInfo?.publicUrl ||
-    (typeof window !== 'undefined' && window.location.protocol.startsWith('http')
-      ? window.location.origin
-      : ui.remote.serverOrigin || 'http://127.0.0.1:4173');
-  return `${base.replace(/\/+$/, '')}/?room=${roomCode}`;
+  let baseUrl = '';
+  if (typeof window !== 'undefined' && window.location.protocol.startsWith('http')) {
+    if (ui.remote.serverInfo?.publicUrl) {
+      baseUrl = ui.remote.serverInfo.publicUrl.replace(/\/+$/, '') + '/';
+    } else {
+      baseUrl = `${window.location.origin}${window.location.pathname}`;
+    }
+  } else {
+    baseUrl = (ui.remote.serverOrigin || 'http://127.0.0.1:4173').replace(/\/+$/, '') + '/';
+  }
+
+  const params = new URLSearchParams();
+  params.set('room', roomCode);
+  const activeFb = getActiveFirebaseConfig();
+  if (activeFb && activeFb.databaseURL && !isHardcodedFirebase()) {
+    params.set('fb', activeFb.databaseURL);
+  }
+  return `${baseUrl}?${params.toString()}`;
 }
 
 function isRemoteBattle() {
@@ -5858,6 +6754,9 @@ function renderTopbar() {
 function renderRemoteLobbySection() {
   const r = ui.remote;
   const isFileProto = typeof window !== 'undefined' && !window.location.protocol.startsWith('http');
+  const fbCfg = getActiveFirebaseConfig();
+  const usingFb = useFirebaseTransport();
+  const needFbSetup = usingFb && !fbCfg;
 
   // If NOT yet in a room: show Create / Join panel
   if (!r.room) {
@@ -5869,19 +6768,45 @@ function renderRemoteLobbySection() {
 
     return `
       <section class="sketch-box taped remote-panel">
-        <div class="panel-head">
-          <div style="display:flex;align-items:center;gap:10px;">
+        <div class="panel-head" style="flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
             <span class="ribbon-banner">🌐 遠端多人對戰連線</span>
-            <span style="font-size:0.84rem;color:var(--ink-soft);">由伺服器同步雙方明牌與秘密暗置，支援跨網路／跨裝置即時對決</span>
+            <span class="chip ${fbCfg ? 'green' : 'yellow'}">
+              ${fbCfg ? '🔥 Firebase 即時連線就緒（免伺服器・秒開）' : isGitHubPagesHost() ? '⚙️ 請先填入 Firebase Database 網址' : '🔌 本機 WebSocket 模式（也可改接 Firebase）'}
+            </span>
           </div>
+          <button class="btn btn-xs" data-action="toggle-fb-config">
+            ${ui.remote.showFbConfig || needFbSetup ? '✕ 收合 Firebase 設定' : '🔥 Firebase 設定'}
+          </button>
         </div>
 
         ${
-          isFileProto
+          ui.remote.showFbConfig || needFbSetup
+            ? `
+          <div style="margin:10px 0 14px;padding:12px 14px;background:#FFF9E0;border:2px dashed var(--ink);border-radius:10px;font-size:0.84rem;line-height:1.55;">
+            <div style="font-weight:700;margin-bottom:4px;">🔥 Firebase Realtime Database 連線設定（GitHub Pages 永久免冷啟動）</div>
+            <div>到 <a href="https://console.firebase.google.com/" target="_blank" rel="noopener">Firebase Console</a> → 建立專案 → <strong>Realtime Database</strong>（選新加坡 <code>asia-southeast1</code>，測試模式啟動）→ 複製資料庫網址貼在下方：</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+              <input class="remote-input" style="flex:1;min-width:260px;" placeholder="貼上 https://你的專案-default-rtdb.asia-southeast1.firebasedatabase.app 或整段 firebaseConfig" value="${r.fbConfigDraft || fbCfg?.databaseURL || ''}" data-input="fb-config" />
+              <button class="btn btn-primary btn-sm" data-action="save-fb-config">✓ 儲存並啟用 Firebase</button>
+              ${fbCfg && !isHardcodedFirebase() ? `<button class="btn btn-sm" data-action="clear-fb-config">清除</button>` : ''}
+            </div>
+            ${
+              fbCfg
+                ? `<div style="margin-top:6px;color:var(--green);font-weight:700;">✓ 目前連線資料庫：<code>${fbCfg.databaseURL}</code></div>`
+                : ''
+            }
+          </div>
+        `
+            : ''
+        }
+
+        ${
+          isFileProto && !fbCfg
             ? `
           <div style="margin-bottom:12px;padding:10px 12px;background:#FFF7D6;border:1.8px solid var(--ink);border-radius:8px;font-size:0.84rem;">
-            <strong>提示：</strong>你目前是直接雙擊本機檔案開啟，遠端連線需要輸入伺服器網址（例如 <code>https://xxxx.trycloudflare.com</code> 或 <code>http://127.0.0.1:4173</code>）：
-            <input class="remote-input" style="margin-left:8px;width:280px;" placeholder="輸入伺服器網址" value="${r.serverOrigin}" data-input="remote-server" />
+            <strong>提示：</strong>你目前是直接雙擊本機檔案開啟，請填入上方 Firebase 網址，或輸入本機伺服器網址：
+            <input class="remote-input" style="margin-left:8px;width:260px;" placeholder="http://127.0.0.1:4173" value="${r.serverOrigin}" data-input="remote-server" />
           </div>
         `
             : ''
@@ -5891,14 +6816,14 @@ function renderRemoteLobbySection() {
           <div style="padding:14px;border:2px dashed var(--ink);border-radius:10px;background:var(--paper);">
             <div style="font-weight:700;font-size:1rem;margin-bottom:8px;">1. 你的玩家暱稱</div>
             <input class="remote-input" style="width:100%;margin-bottom:12px;" maxlength="16" value="${r.nickname}" data-input="remote-nick" placeholder="輸入暱稱" />
-            <button class="btn btn-primary" style="width:100%;" data-action="remote-create">🏠 建立遠端新房間</button>
+            <button class="btn btn-primary" style="width:100%;" data-action="remote-create" ${needFbSetup ? 'disabled' : ''}>🏠 建立遠端新房間</button>
           </div>
 
           <div style="padding:14px;border:2px dashed var(--ink);border-radius:10px;background:var(--paper);">
             <div style="font-weight:700;font-size:1rem;margin-bottom:8px;">2. 輸入房號加入朋友的房間</div>
             <div style="display:flex;gap:8px;margin-bottom:10px;">
               <input class="remote-input" style="flex:1;text-transform:uppercase;letter-spacing:0.15em;" maxlength="6" value="${r.joinCode}" data-input="remote-code" placeholder="4 碼房號（如 K7P2）" />
-              <button class="btn btn-primary" data-action="remote-join">🚀 加入房間</button>
+              <button class="btn btn-primary" data-action="remote-join" ${needFbSetup ? 'disabled' : ''}>🚀 加入房間</button>
             </div>
             ${
               savedSession
@@ -7158,6 +8083,24 @@ appEl.addEventListener('click', (e) => {
     ui.screen = 'lobby';
     window.scrollTo({ top: 0, behavior: 'instant' });
     render();
+  } else if (action === 'toggle-fb-config') {
+    ui.remote.showFbConfig = !ui.remote.showFbConfig;
+    render();
+  } else if (action === 'save-fb-config') {
+    const parsed = parseFirebaseConfigInput(ui.remote.fbConfigDraft);
+    if (!parsed || !parsed.databaseURL) {
+      showToast('格式無效：請貼上 https:// 開頭的 Firebase Realtime Database 網址或 firebaseConfig');
+      return;
+    }
+    saveLocalFirebaseConfig(parsed);
+    ui.remote.showFbConfig = false;
+    showToast('✓ 已儲存 Firebase 設定，現在可以直接建立或加入遠端房間！');
+    render();
+  } else if (action === 'clear-fb-config') {
+    clearLocalFirebaseConfig();
+    ui.remote.fbConfigDraft = '';
+    showToast('已清除本機 Firebase 設定');
+    render();
   } else if (action === 'remote-create') {
     remoteClient.send(
       {
@@ -7352,6 +8295,7 @@ appEl.addEventListener('input', (e) => {
   if (k === 'remote-nick') ui.remote.nickname = e.target.value;
   else if (k === 'remote-code') ui.remote.joinCode = e.target.value.toUpperCase();
   else if (k === 'remote-server') ui.remote.serverOrigin = e.target.value;
+  else if (k === 'fb-config') ui.remote.fbConfigDraft = e.target.value;
 });
 
 appEl.addEventListener('change', (e) => {

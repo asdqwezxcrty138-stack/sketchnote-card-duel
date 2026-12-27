@@ -22,6 +22,15 @@ import {
 import { aiBuildPlacement, aiDeclareNextJudgement } from '../ai/bot.js';
 import { sfx } from '../audio/foley.js';
 import { RemoteClient } from '../net/client.js';
+import { FirebaseRoomClient } from '../net/firebase-room.js';
+import {
+  clearLocalFirebaseConfig,
+  getActiveFirebaseConfig,
+  isFirebaseConfigured,
+  isHardcodedFirebase,
+  parseFirebaseConfigInput,
+  saveLocalFirebaseConfig,
+} from '../net/firebase-config.js';
 import { getIconSvg } from './icons.js';
 
 const appEl = document.getElementById('app');
@@ -56,6 +65,8 @@ const ui = {
     status: 'idle', // 'idle' | 'connected' | 'reconnecting' | 'disconnected' | 'error'
     serverOrigin: '', // optional manual server origin (used only if opened via file://)
     serverInfo: null, // { publicUrl, lanUrls, port }
+    fbConfigDraft: '',
+    showFbConfig: false,
     nickname: initialRoomParam ? '玩家 B' : '玩家 A',
     trait: initialRoomParam ? 'judgement' : 'moon',
     deck: { ...(initialRoomParam ? PRESET_DECKS.judgement : PRESET_DECKS.moon) },
@@ -109,11 +120,11 @@ function resetDrafts() {
 // REMOTE WEBSOCKET CLIENT
 // =========================================================================
 
-const remoteClient = new RemoteClient({
+const remoteHandlers = {
   onStatus(st) {
     ui.remote.status = st;
     if (st === 'error') {
-      showToast('無法連線至遠端伺服器，請確認伺服器已啟動');
+      showToast('遠端連線失敗，請檢查 Firebase Database 網址或規則設定');
     }
     render();
   },
@@ -140,7 +151,7 @@ const remoteClient = new RemoteClient({
       ui.remote.room = msg.room;
       ui.remote.yourPid = msg.yourPid;
       ui.remote.token = msg.token;
-      remoteClient.setSession(msg.room.code, msg.token);
+      wsClient.setSession(msg.room.code, msg.token);
       if (msg.yourDeck) ui.remote.deck = msg.yourDeck;
 
       try {
@@ -176,10 +187,38 @@ const remoteClient = new RemoteClient({
       if (logBox) logBox.scrollTop = logBox.scrollHeight;
     }
   },
-});
+};
+
+const wsClient = new RemoteClient(remoteHandlers);
+const firebaseClient = new FirebaseRoomClient(remoteHandlers);
+
+function isGitHubPagesHost() {
+  return typeof window !== 'undefined' && window.location.hostname.endsWith('github.io');
+}
+
+function useFirebaseTransport() {
+  return isFirebaseConfigured() || isGitHubPagesHost();
+}
+
+const remoteClient = {
+  send(payload, customOrigin = null) {
+    if (useFirebaseTransport()) {
+      if (!isFirebaseConfigured()) {
+        showToast('請先在上方填入你的 Firebase Realtime Database 網址');
+        return;
+      }
+      firebaseClient.send(payload);
+    } else {
+      wsClient.send(payload, customOrigin);
+    }
+  },
+  setSession(code, token) {
+    wsClient.setSession(code, token);
+  },
+};
 
 async function fetchServerInfo() {
-  if (typeof window === 'undefined' || !window.location.protocol.startsWith('http')) return;
+  if (typeof window === 'undefined' || !window.location.protocol.startsWith('http') || isGitHubPagesHost()) return;
   try {
     const res = await fetch('/api/server-info');
     if (res.ok) {
@@ -190,12 +229,24 @@ async function fetchServerInfo() {
 }
 
 function getInviteUrl(roomCode) {
-  const base =
-    ui.remote.serverInfo?.publicUrl ||
-    (typeof window !== 'undefined' && window.location.protocol.startsWith('http')
-      ? window.location.origin
-      : ui.remote.serverOrigin || 'http://127.0.0.1:4173');
-  return `${base.replace(/\/+$/, '')}/?room=${roomCode}`;
+  let baseUrl = '';
+  if (typeof window !== 'undefined' && window.location.protocol.startsWith('http')) {
+    if (ui.remote.serverInfo?.publicUrl) {
+      baseUrl = ui.remote.serverInfo.publicUrl.replace(/\/+$/, '') + '/';
+    } else {
+      baseUrl = `${window.location.origin}${window.location.pathname}`;
+    }
+  } else {
+    baseUrl = (ui.remote.serverOrigin || 'http://127.0.0.1:4173').replace(/\/+$/, '') + '/';
+  }
+
+  const params = new URLSearchParams();
+  params.set('room', roomCode);
+  const activeFb = getActiveFirebaseConfig();
+  if (activeFb && activeFb.databaseURL && !isHardcodedFirebase()) {
+    params.set('fb', activeFb.databaseURL);
+  }
+  return `${baseUrl}?${params.toString()}`;
 }
 
 function isRemoteBattle() {
@@ -550,6 +601,9 @@ function renderTopbar() {
 function renderRemoteLobbySection() {
   const r = ui.remote;
   const isFileProto = typeof window !== 'undefined' && !window.location.protocol.startsWith('http');
+  const fbCfg = getActiveFirebaseConfig();
+  const usingFb = useFirebaseTransport();
+  const needFbSetup = usingFb && !fbCfg;
 
   // If NOT yet in a room: show Create / Join panel
   if (!r.room) {
@@ -561,19 +615,45 @@ function renderRemoteLobbySection() {
 
     return `
       <section class="sketch-box taped remote-panel">
-        <div class="panel-head">
-          <div style="display:flex;align-items:center;gap:10px;">
+        <div class="panel-head" style="flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
             <span class="ribbon-banner">🌐 遠端多人對戰連線</span>
-            <span style="font-size:0.84rem;color:var(--ink-soft);">由伺服器同步雙方明牌與秘密暗置，支援跨網路／跨裝置即時對決</span>
+            <span class="chip ${fbCfg ? 'green' : 'yellow'}">
+              ${fbCfg ? '🔥 Firebase 即時連線就緒（免伺服器・秒開）' : isGitHubPagesHost() ? '⚙️ 請先填入 Firebase Database 網址' : '🔌 本機 WebSocket 模式（也可改接 Firebase）'}
+            </span>
           </div>
+          <button class="btn btn-xs" data-action="toggle-fb-config">
+            ${ui.remote.showFbConfig || needFbSetup ? '✕ 收合 Firebase 設定' : '🔥 Firebase 設定'}
+          </button>
         </div>
 
         ${
-          isFileProto
+          ui.remote.showFbConfig || needFbSetup
+            ? `
+          <div style="margin:10px 0 14px;padding:12px 14px;background:#FFF9E0;border:2px dashed var(--ink);border-radius:10px;font-size:0.84rem;line-height:1.55;">
+            <div style="font-weight:700;margin-bottom:4px;">🔥 Firebase Realtime Database 連線設定（GitHub Pages 永久免冷啟動）</div>
+            <div>到 <a href="https://console.firebase.google.com/" target="_blank" rel="noopener">Firebase Console</a> → 建立專案 → <strong>Realtime Database</strong>（選新加坡 <code>asia-southeast1</code>，測試模式啟動）→ 複製資料庫網址貼在下方：</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+              <input class="remote-input" style="flex:1;min-width:260px;" placeholder="貼上 https://你的專案-default-rtdb.asia-southeast1.firebasedatabase.app 或整段 firebaseConfig" value="${r.fbConfigDraft || fbCfg?.databaseURL || ''}" data-input="fb-config" />
+              <button class="btn btn-primary btn-sm" data-action="save-fb-config">✓ 儲存並啟用 Firebase</button>
+              ${fbCfg && !isHardcodedFirebase() ? `<button class="btn btn-sm" data-action="clear-fb-config">清除</button>` : ''}
+            </div>
+            ${
+              fbCfg
+                ? `<div style="margin-top:6px;color:var(--green);font-weight:700;">✓ 目前連線資料庫：<code>${fbCfg.databaseURL}</code></div>`
+                : ''
+            }
+          </div>
+        `
+            : ''
+        }
+
+        ${
+          isFileProto && !fbCfg
             ? `
           <div style="margin-bottom:12px;padding:10px 12px;background:#FFF7D6;border:1.8px solid var(--ink);border-radius:8px;font-size:0.84rem;">
-            <strong>提示：</strong>你目前是直接雙擊本機檔案開啟，遠端連線需要輸入伺服器網址（例如 <code>https://xxxx.trycloudflare.com</code> 或 <code>http://127.0.0.1:4173</code>）：
-            <input class="remote-input" style="margin-left:8px;width:280px;" placeholder="輸入伺服器網址" value="${r.serverOrigin}" data-input="remote-server" />
+            <strong>提示：</strong>你目前是直接雙擊本機檔案開啟，請填入上方 Firebase 網址，或輸入本機伺服器網址：
+            <input class="remote-input" style="margin-left:8px;width:260px;" placeholder="http://127.0.0.1:4173" value="${r.serverOrigin}" data-input="remote-server" />
           </div>
         `
             : ''
@@ -583,14 +663,14 @@ function renderRemoteLobbySection() {
           <div style="padding:14px;border:2px dashed var(--ink);border-radius:10px;background:var(--paper);">
             <div style="font-weight:700;font-size:1rem;margin-bottom:8px;">1. 你的玩家暱稱</div>
             <input class="remote-input" style="width:100%;margin-bottom:12px;" maxlength="16" value="${r.nickname}" data-input="remote-nick" placeholder="輸入暱稱" />
-            <button class="btn btn-primary" style="width:100%;" data-action="remote-create">🏠 建立遠端新房間</button>
+            <button class="btn btn-primary" style="width:100%;" data-action="remote-create" ${needFbSetup ? 'disabled' : ''}>🏠 建立遠端新房間</button>
           </div>
 
           <div style="padding:14px;border:2px dashed var(--ink);border-radius:10px;background:var(--paper);">
             <div style="font-weight:700;font-size:1rem;margin-bottom:8px;">2. 輸入房號加入朋友的房間</div>
             <div style="display:flex;gap:8px;margin-bottom:10px;">
               <input class="remote-input" style="flex:1;text-transform:uppercase;letter-spacing:0.15em;" maxlength="6" value="${r.joinCode}" data-input="remote-code" placeholder="4 碼房號（如 K7P2）" />
-              <button class="btn btn-primary" data-action="remote-join">🚀 加入房間</button>
+              <button class="btn btn-primary" data-action="remote-join" ${needFbSetup ? 'disabled' : ''}>🚀 加入房間</button>
             </div>
             ${
               savedSession
@@ -1850,6 +1930,24 @@ appEl.addEventListener('click', (e) => {
     ui.screen = 'lobby';
     window.scrollTo({ top: 0, behavior: 'instant' });
     render();
+  } else if (action === 'toggle-fb-config') {
+    ui.remote.showFbConfig = !ui.remote.showFbConfig;
+    render();
+  } else if (action === 'save-fb-config') {
+    const parsed = parseFirebaseConfigInput(ui.remote.fbConfigDraft);
+    if (!parsed || !parsed.databaseURL) {
+      showToast('格式無效：請貼上 https:// 開頭的 Firebase Realtime Database 網址或 firebaseConfig');
+      return;
+    }
+    saveLocalFirebaseConfig(parsed);
+    ui.remote.showFbConfig = false;
+    showToast('✓ 已儲存 Firebase 設定，現在可以直接建立或加入遠端房間！');
+    render();
+  } else if (action === 'clear-fb-config') {
+    clearLocalFirebaseConfig();
+    ui.remote.fbConfigDraft = '';
+    showToast('已清除本機 Firebase 設定');
+    render();
   } else if (action === 'remote-create') {
     remoteClient.send(
       {
@@ -2044,6 +2142,7 @@ appEl.addEventListener('input', (e) => {
   if (k === 'remote-nick') ui.remote.nickname = e.target.value;
   else if (k === 'remote-code') ui.remote.joinCode = e.target.value.toUpperCase();
   else if (k === 'remote-server') ui.remote.serverOrigin = e.target.value;
+  else if (k === 'fb-config') ui.remote.fbConfigDraft = e.target.value;
 });
 
 appEl.addEventListener('change', (e) => {

@@ -16,6 +16,7 @@ import {
   submitPlacement,
   triggerDemonGateAction,
 } from './src/engine/game.js';
+import { sanitizeClientSlotOrders, sanitizeMatchForViewer } from './src/net/sanitize.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4173);
@@ -77,90 +78,6 @@ function genToken() {
   return crypto.randomBytes(12).toString('hex');
 }
 
-function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
-  // Deep-ish safe clone without exposing hidden opponent info
-  const clone = {
-    id: player.id,
-    name: player.name,
-    isAI: false,
-    trait: player.trait,
-    hp: player.hp,
-    baseMaxHp: player.baseMaxHp,
-    maxHp: player.maxHp,
-    deck: new Array(player.deck.length).fill(null), // hide deck draw order!
-    hand: player.hand, // 10-card hand is ALWAYS OPEN/PUBLIC per rules!
-    discard: player.discard,
-    enchant: player.enchant,
-    armorBreakTurns: player.armorBreakTurns,
-    shackleTurns: player.shackleTurns,
-    nextActionNullified: player.nextActionNullified,
-    nextActionNullifySource: player.nextActionNullifySource,
-    moon: player.moon,
-    constellation: player.constellation,
-    chronos: player.chronos,
-    virtueSin: player.virtueSin,
-    judgement: {
-      prestige: player.judgement.prestige,
-      authority: player.judgement.authority,
-      injustice: player.judgement.injustice,
-      unrighteous: player.judgement.unrighteous,
-      publicOpinion: player.judgement.publicOpinion,
-      currentSlot: player.judgement.currentSlot,
-      currentTheme: null,
-      nextSlot: isSelf ? player.judgement.nextSlot : null,
-      nextTheme: isSelf ? player.judgement.nextTheme : null,
-      derivedHand: isSelf ? player.judgement.derivedHand : [],
-    },
-  };
-
-  // Reveal currentTheme to self, OR to opponent once that judgement slot has been resolved
-  const slotResolved =
-    player.judgement.currentSlot !== null &&
-    (viewerMatch.phase === 'round_end' ||
-      viewerMatch.phase === 'finished' ||
-      (viewerMatch.phase === 'resolving' &&
-        viewerMatch.currentSlotIndex > player.judgement.currentSlot));
-  if (isSelf || slotResolved) {
-    clone.judgement.currentTheme = player.judgement.currentTheme;
-  }
-  return clone;
-}
-
-function sanitizeMatchForViewer(match, viewerPid) {
-  if (!match) return null;
-  const oppPid = viewerPid === 'p1' ? 'p2' : 'p1';
-  const revealBoth =
-    match.phase === 'resolving' ||
-    match.phase === 'round_end' ||
-    match.phase === 'finished';
-
-  return {
-    mode: 'remote',
-    round: match.round,
-    maxRounds: match.maxRounds,
-    phase: match.phase,
-    winner: match.winner,
-    winReason: match.winReason,
-    currentSlotIndex: match.currentSlotIndex,
-    roundStartLogs: match.roundStartLogs || [],
-    slotReports: match.slotReports || [],
-    history: (match.history || []).slice(-10),
-    nextRoundReady: match.nextRoundReady || { p1: false, p2: false },
-    players: {
-      p1: sanitizePlayerForViewer(match.players.p1, viewerPid === 'p1', match),
-      p2: sanitizePlayerForViewer(match.players.p2, viewerPid === 'p2', match),
-    },
-    placements: {
-      [viewerPid]: match.placements[viewerPid],
-      [oppPid]: revealBoth ? match.placements[oppPid] : null,
-    },
-    lockedStatus: {
-      p1: Boolean(match.placements.p1),
-      p2: Boolean(match.placements.p2),
-    },
-  };
-}
-
 function buildPublicRoomInfo(room) {
   const seatSummary = (s) =>
     s
@@ -210,46 +127,6 @@ function broadcastSfx(room, sound) {
     const seat = room.seats[pid];
     if (seat?.ws) sendJson(seat.ws, { type: 'sfx', sound });
   }
-}
-
-function sanitizeClientSlotOrders(match, pid, rawSlots) {
-  if (!Array.isArray(rawSlots) || rawSlots.length !== 5) return null;
-  const p = match.players[pid];
-  const validCards = new Map();
-  for (const c of p.hand) validCards.set(c.uid, c);
-  for (const c of p.judgement.derivedHand) validCards.set(c.uid, c);
-
-  const clean = [];
-  for (let i = 0; i < 5; i++) {
-    const raw = rawSlots[i];
-    if (!raw || !raw.cardUid) return null;
-    const realCard = validCards.get(raw.cardUid);
-    if (!realCard) return null;
-
-    const order = { card: realCard };
-    if (realCard.cardId === 'element_shield') {
-      order.shieldElement = raw.shieldElement || 'fire';
-    }
-    if (raw.useTianqing) order.useTianqing = true;
-    if (raw.repayDebt) {
-      order.repayDebt = true;
-      if (raw.targetTimeMark) order.targetTimeMark = Number(raw.targetTimeMark);
-    }
-    if (raw.attackFruit) {
-      order.attackFruit = {
-        element: raw.attackFruit.element || 'fire',
-        amount: Math.max(1, Math.floor(Number(raw.attackFruit.amount) || 1)),
-        overwriteSlot: raw.attackFruit.overwriteSlot ? Number(raw.attackFruit.overwriteSlot) : null,
-      };
-    }
-    if (raw.defenseFruit) {
-      order.defenseFruit = {
-        mode: raw.defenseFruit.mode || 'physical',
-      };
-    }
-    clean.push(order);
-  }
-  return clean;
 }
 
 // Cleanup idle rooms after 2 hours

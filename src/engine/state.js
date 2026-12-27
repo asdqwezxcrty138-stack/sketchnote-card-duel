@@ -1,0 +1,327 @@
+import {
+  ALL_MANSIONS,
+  CARDS,
+  DEMONS,
+  MOON_PHASES,
+  PALACES,
+  PRESET_DECKS,
+  TRAITS,
+} from '../data/cards.js';
+
+export function cleanNum(n) {
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 1e6) / 1e6;
+}
+
+export function fmtNum(n) {
+  const c = cleanNum(n);
+  if (Number.isInteger(c)) return String(c);
+  return String(Number(c.toFixed(3)));
+}
+
+export function shuffleInPlace(arr, rng = Math.random) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+let nextUid = 1;
+export function genUid(prefix = 'c') {
+  return `${prefix}_${nextUid++}`;
+}
+
+export function buildDeckFromCounts(traitId, counts, rng = Math.random) {
+  const source = counts || PRESET_DECKS[traitId] || PRESET_DECKS.none;
+  const deck = [];
+  for (const [cardId, count] of Object.entries(source)) {
+    const def = CARDS[cardId];
+    if (!def) continue;
+    for (let i = 0; i < count; i++) {
+      deck.push({
+        uid: genUid('card'),
+        cardId,
+        mansionMark: null, // 星宿一: mansion id
+        vsMark: null, // 善惡一: 'justice' | 'slaughter'
+        causeMark: null, // 時序一: 'attack' | 'defense'
+      });
+    }
+  }
+
+  // Trait-specific initial deck tagging
+  if (traitId === 'constellation') {
+    // 56 double marks (28 mansions x 2) across 60 cards; 4 unmarked
+    const markPool = [];
+    for (const m of ALL_MANSIONS) {
+      markPool.push(m.id, m.id);
+    }
+    while (markPool.length < deck.length) markPool.push(null);
+    shuffleInPlace(markPool, rng);
+    for (let i = 0; i < deck.length; i++) {
+      deck[i].mansionMark = markPool[i];
+    }
+  } else if (traitId === 'virtue_sin') {
+    // 50% justice / 50% slaughter
+    for (const card of deck) {
+      card.vsMark = rng() < 0.5 ? 'justice' : 'slaughter';
+    }
+  } else if (traitId === 'chronos') {
+    for (const card of deck) {
+      if (card.cardId === 'basic_slash') card.causeMark = 'attack';
+      else if (card.cardId === 'guard' || card.cardId === 'element_shield') card.causeMark = 'defense';
+    }
+  }
+
+  shuffleInPlace(deck, rng);
+  return deck;
+}
+
+export function createPlayerState(id, name, traitId, deckCounts = null, isAI = false, rng = Math.random) {
+  const trait = TRAITS[traitId] || TRAITS.none;
+  const startHp = trait.startHp;
+  const deck = buildDeckFromCounts(trait.id, deckCounts, rng);
+
+  const player = {
+    id,
+    name,
+    isAI,
+    trait: trait.id,
+    hp: startHp,
+    baseMaxHp: startHp,
+    maxHp: startHp,
+    deck,
+    hand: [],
+    discard: [],
+    // Base combat state
+    enchant: null, // { element: 'fire'|'water'|'lightning', stacks: number }
+    armorBreakTurns: 0, // enemy applied破甲 remaining actions
+    shackleTurns: 0, // enemy applied禁錮 remaining actions
+    nextActionNullified: false, // Full Moon 月相強化 or 玄武 Ice Freeze
+    nextActionNullifySource: null, // 'moon' | 'ice'
+    // 月華一 state
+    moon: {
+      stacks: 0,
+      isNight: false,
+      phases: ['day', 'day', 'day', 'day', 'day'], // 5 slots
+      nightfallCount: 0, // this round
+    },
+    // 審判一 state
+    judgement: {
+      prestige: 0, // 威望
+      authority: false, // 權威
+      injustice: 0, // 不公
+      unrighteous: false, // 不義
+      publicOpinion: 0, // 輿論 (held BY this player against an opposing 審判一!)
+      currentSlot: null, // 0..4 for THIS round (null on round 1)
+      currentTheme: null, // 'forbid_attack' | 'forbid_heal'
+      nextSlot: null, // 0..4 declared for NEXT round
+      nextTheme: null,
+      derivedHand: [], // 3 derived cards during Round 2+
+    },
+    // 星宿一 state
+    constellation: {
+      palace: null, // 'qinglong' | 'xuanwu' | 'baihu' | 'zhuque' | null
+      marks: [], // unique mansion IDs currently held
+      spirits: [], // [{ palace, heaven: boolean }] (supports dual spirit when zhuque retained!)
+      fourSymbols: { wood: 0, water: 0, metal: 0, fire: 0 },
+      beimingShieldTurns: 0, // 北冥玄盾 25% final dmg reduction remaining actions
+      fireThresholdsTriggered: { 10: false, 20: false, 30: false }, // 南明神焰整局各一次
+      nirvana: false,
+      nirvanaUsed: false,
+      nextPhysToFire: false, // 朱雀．翼
+    },
+    // 時序一 state
+    chronos: {
+      attackFruitUsedRound: false,
+      defenseFruitUsedRound: false,
+      causeLoop: 0, // 因果閉環
+      debts: [], // { id, type: 'attack'|'attr_attack'|'defense'|'attr_defense', layers, remainingTurns, blockedDmg, soulLinkId }
+      // Received BY this player from opposing 時序一:
+      soulBar: 0,
+      soulLinks: [], // { id, remaining } tracks per-debt soul bar to prevent empty-debt heal
+      timeMarks: [], // max 2: { slotIdx: 1|2, remainingTurns, snapshot: {...} }
+      timeFlawTurns: 0, // 時隙破綻 (lasts current slot + next slot fruit phase => 2 ticks)
+    },
+    // 善惡一 state
+    virtueSin: {
+      state: 'none', // 'none' | 'saint' | 'heaven_lord' | 'demon' | 'demon_lord'
+      lockedFinal: false,
+      exitedSaint: false,
+      exitedDemon: false,
+      merit: 0, // 功德
+      sin: 0, // 罪孽
+      corrupted: false, // 墮化 (permanent)
+      salvation: 0, // 超渡 (debuff held BY this player from opposing 善惡一)
+      karmaFire: 0, // 業火 (debuff held BY this player from opposing 善惡一)
+      saintRoundDR: false, // 聖人本輪 20% 減傷
+      heavenMight: 0, // 天威
+      shadowSplitTurns: 0, // 分影 (debuff held BY this player, 5 slots)
+      reviveUsed: false, // 奪捨限一次
+      bloodPool: 0, // 血池 (allows decimal accumulation)
+      offering: 0, // 祭品 (debuff held BY this player)
+      demons: [], // [{ uid, id, name, chargeReady, tauntsUsed }]
+      tauntedByShadow: false, // 嘲諷 (next attack forced to miss)
+      boneDragonLockRound: null, // if set to round number, HP locked >= 1 until end of that round
+      demonGateOpened: false,
+    },
+  };
+
+  syncMaxHp(player);
+  return player;
+}
+
+export function getDynamicMaxHpBonus(player) {
+  let bonus = 0;
+  // 審判一
+  if (player.trait === 'judgement') {
+    const j = player.judgement;
+    bonus += (j.authority ? 10 : 5) * j.prestige;
+    bonus -= (j.unrighteous ? 10 : 5) * j.injustice;
+  }
+  // 星宿一 (only active palace's marks)
+  if (player.trait === 'constellation' && player.constellation.palace) {
+    const c = player.constellation;
+    if (c.palace === 'qinglong' && c.marks.includes('ql_xin')) bonus += 5;
+    if (c.palace === 'xuanwu' && c.marks.includes('xw_xu')) bonus += 3;
+    if (c.palace === 'baihu' && c.marks.includes('bh_bi')) bonus += 6;
+    if (c.palace === 'zhuque' && c.marks.includes('zq_liu')) bonus += 5;
+  }
+  return bonus;
+}
+
+export function syncMaxHp(player, enemyForOffering = null) {
+  const prevMax = player.maxHp;
+  const newMax = Math.max(0, cleanNum(player.baseMaxHp + getDynamicMaxHpBonus(player)));
+  player.maxHp = newMax;
+  if (player.hp > player.maxHp) {
+    player.hp = player.maxHp;
+  }
+  // Track 【祭品】 when enemy is 善惡一 in 惡魔/魔界之主 and player's maxHp decreases
+  if (
+    enemyForOffering &&
+    enemyForOffering.trait === 'virtue_sin' &&
+    (enemyForOffering.virtueSin.state === 'demon' || enemyForOffering.virtueSin.state === 'demon_lord') &&
+    newMax < prevMax
+  ) {
+    const drop = cleanNum(prevMax - newMax);
+    player.virtueSin.offering = cleanNum(player.virtueSin.offering + drop);
+  }
+}
+
+export function reducePermanentMaxHp(player, amount, enemyForOffering = null) {
+  if (amount <= 0) return 0;
+  const before = player.maxHp;
+  player.baseMaxHp = cleanNum(player.baseMaxHp - amount);
+  syncMaxHp(player, enemyForOffering);
+  return cleanNum(Math.max(0, before - player.maxHp));
+}
+
+export function drawCards(player, count, rng = Math.random) {
+  const drawn = [];
+  for (let i = 0; i < count; i++) {
+    if (player.deck.length === 0) {
+      if (player.discard.length === 0) break;
+      player.deck = player.discard.splice(0, player.discard.length);
+      shuffleInPlace(player.deck, rng);
+    }
+    const card = player.deck.pop();
+    if (card) {
+      player.hand.push(card);
+      drawn.push(card);
+    }
+  }
+  return drawn;
+}
+
+export function rollMoonPhase(rng = Math.random) {
+  const r = rng();
+  if (r < 0.6) return 'new';
+  if (r < 0.9) return 'crescent';
+  return 'full';
+}
+
+export function rollMoonRound(player, rng = Math.random) {
+  player.moon.nightfallCount = 0;
+  const isNight = rng() < 0.8;
+  player.moon.isNight = isNight;
+  if (isNight) {
+    player.moon.phases = [0, 1, 2, 3, 4].map(() => rollMoonPhase(rng));
+  } else {
+    player.moon.phases = ['day', 'day', 'day', 'day', 'day'];
+  }
+}
+
+export function reshuffleVirtueSinMarks(player, justiceRatio, rng = Math.random) {
+  // Re-tag deck & discard immediately upon state transition
+  for (const c of player.deck) {
+    c.vsMark = rng() < justiceRatio ? 'justice' : 'slaughter';
+  }
+  for (const c of player.discard) {
+    c.vsMark = rng() < justiceRatio ? 'justice' : 'slaughter';
+  }
+}
+
+export function convertGuardsToInvincible(player) {
+  // When ascending to 天界之主, convert all basic 《防禦》 in deck & discard to 《無敵》
+  for (const c of player.deck) {
+    if (c.cardId === 'guard') c.cardId = 'invincible';
+  }
+  for (const c of player.discard) {
+    if (c.cardId === 'guard') c.cardId = 'invincible';
+  }
+}
+
+export function rollDemon(rng = Math.random) {
+  const r = rng() * 100;
+  let acc = 0;
+  for (const d of DEMONS) {
+    acc += d.weight;
+    if (r < acc) {
+      return {
+        uid: genUid('demon'),
+        id: d.id,
+        name: d.name,
+        chargeReady: false, // 魔將: false -> charge on 1st trigger, true -> 5 dmg on 2nd trigger
+        tauntsUsed: 0,
+      };
+    }
+  }
+  const fallback = DEMONS[0];
+  return { uid: genUid('demon'), id: fallback.id, name: fallback.name, chargeReady: false, tauntsUsed: 0 };
+}
+
+export function createMatchState(config = {}) {
+  const rng = config.rng || Math.random;
+  const p1 = createPlayerState(
+    'p1',
+    config.p1Name || '玩家 A',
+    config.p1Trait || 'none',
+    config.p1Deck || null,
+    Boolean(config.p1IsAI),
+    rng
+  );
+  const p2 = createPlayerState(
+    'p2',
+    config.p2Name || (config.mode === 'ai' ? 'AI 對手' : '玩家 B'),
+    config.p2Trait || 'none',
+    config.p2Deck || null,
+    config.mode === 'ai' ? true : Boolean(config.p2IsAI),
+    rng
+  );
+
+  return {
+    mode: config.mode || 'ai', // 'ai' | 'hotseat' | 'sandbox'
+    round: 0,
+    maxRounds: 60,
+    phase: 'init', // 'init' | 'declare_judgement' | 'placement' | 'resolving' | 'round_end' | 'finished'
+    winner: null, // 'p1' | 'p2' | 'draw' | null
+    winReason: '',
+    players: { p1, p2 },
+    placements: { p1: null, p2: null }, // array of 5 slot orders
+    currentSlotIndex: 0,
+    slotReports: [], // detailed report for each resolved slot in current round
+    history: [], // archive of past rounds
+    rng,
+  };
+}

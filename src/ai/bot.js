@@ -1,0 +1,294 @@
+import { CARDS, MANSION_BY_ID, PALACES } from '../data/cards.js';
+import { triggerDemonGateAction } from '../engine/game.js';
+
+export function aiDeclareNextJudgement(match, pid) {
+  const rng = match.rng || Math.random;
+  const enemy = match.players[pid === 'p1' ? 'p2' : 'p1'];
+  const slot = Math.floor(rng() * 5);
+  // If enemy is hurt or has healing trait, mix forbid_heal (~35%), otherwise lean forbid_attack
+  const healBias = enemy.hp < enemy.maxHp * 0.7 ? 0.4 : 0.25;
+  const theme = rng() < healBias ? 'forbid_heal' : 'forbid_attack';
+  return { slot, theme };
+}
+
+function guessEnemyPrimaryElement(enemy) {
+  const hand = enemy.hand || [];
+  if (enemy.enchant) return enemy.enchant.element;
+  if (enemy.trait === 'moon' && enemy.moon.isNight && hand.some((c) => c.cardId === 'eclipse_codex')) {
+    return 'dark';
+  }
+  const counts = { fire: 0, water: 0, lightning: 0 };
+  for (const c of hand) {
+    if (c.cardId === 'fire_enchant') counts.fire += 2;
+    if (c.cardId === 'water_enchant') counts.water += 1.5;
+    if (c.cardId === 'lightning_enchant' || c.cardId === 'divine_smite') counts.lightning += 1.2;
+  }
+  if (enemy.trait === 'constellation') {
+    if (enemy.constellation.palace === 'qinglong') return 'wood';
+    if (enemy.constellation.palace === 'xuanwu') return 'water';
+    if (enemy.constellation.palace === 'zhuque') return 'fire';
+  }
+  let best = 'fire';
+  let bestVal = 0;
+  for (const [el, v] of Object.entries(counts)) {
+    if (v > bestVal) {
+      bestVal = v;
+      best = el;
+    }
+  }
+  return best;
+}
+
+export function aiBuildPlacement(match, pid) {
+  const rng = match.rng || Math.random;
+  const p = match.players[pid];
+  const enemy = match.players[pid === 'p1' ? 'p2' : 'p1'];
+
+  // 善惡一: open Demon Gate automatically only in local AI/sandbox mode (never mutate remote draft)
+  if (match.mode !== 'remote' && p.trait === 'virtue_sin' && p.virtueSin.state === 'demon' && p.virtueSin.bloodPool >= 45) {
+    triggerDemonGateAction(match, pid);
+  }
+
+  const judgeSlot = p.trait === 'judgement' ? p.judgement.currentSlot : null;
+  const pool = [...p.hand];
+
+  // Score each card in hand so AI picks the best 4 or 5 cards
+  const targetPalace = (() => {
+    if (p.trait !== 'constellation') return null;
+    let bestPal = null;
+    let bestCount = -1;
+    for (const palId of Object.keys(PALACES)) {
+      const owned = PALACES[palId].mansions.filter((m) => p.constellation.marks.includes(m.id)).length;
+      if (owned > bestCount) {
+        bestCount = owned;
+        bestPal = palId;
+      }
+    }
+    return bestPal;
+  })();
+
+  const wantGood =
+    p.trait === 'virtue_sin' &&
+    (p.virtueSin.state === 'saint' ||
+      p.virtueSin.state === 'heaven_lord' ||
+      (p.virtueSin.state === 'none' && p.virtueSin.merit >= p.virtueSin.sin));
+
+  const scored = pool.map((card) => {
+    let score = 5 + rng() * 1.5;
+    const id = card.cardId;
+    if (id === 'basic_slash') score += 4.5;
+    if (id === 'fire_enchant') score += 4.2;
+    if (id === 'water_enchant') score += p.hp < p.maxHp - 8 ? 4.4 : 3.4;
+    if (id === 'lightning_enchant') score += 2.6;
+    if (id === 'guard' || id === 'invincible') score += 3.5;
+    if (id === 'dodge') score += p.trait === 'moon' ? 4.3 : 3.2;
+    if (id === 'element_shield') score += 3.1;
+    if (id === 'heal' || id === 'discern') score += p.hp < p.maxHp - 5 ? 4.0 : 1.2;
+    if (id === 'divine_smite') score += 4.0;
+    if (id === 'time_flaw') score += 5.0;
+    if (id === 'armor_break' || id === 'shackle') score += 2.2;
+    if (id === 'purify') score += enemy.hand.some((c) => ['armor_break', 'shackle', 'time_flaw'].includes(c.cardId)) ? 3.0 : 0.8;
+
+    // 月華一 priorities
+    if (p.trait === 'moon') {
+      if (id === 'nightfall') score += !p.moon.isNight && p.moon.stacks >= 1 ? 8 : p.moon.stacks >= 1 ? 3.5 : -4;
+      if (id === 'moon_enhance') score += p.moon.isNight && p.moon.stacks >= 2 ? 6.5 : -4;
+      if (id === 'eclipse_codex') score += p.moon.isNight && p.moon.stacks >= 5 ? 7.5 : p.moon.isNight ? 2.5 : -5;
+    }
+
+    // 星宿一 mark hunting
+    if (p.trait === 'constellation' && card.mansionMark) {
+      const mInfo = MANSION_BY_ID[card.mansionMark];
+      if (!p.constellation.marks.includes(card.mansionMark)) {
+        score += mInfo.palace === targetPalace ? 4.5 : 2.0;
+      }
+    }
+
+    // 善惡一 alignment
+    if (p.trait === 'virtue_sin') {
+      if (p.virtueSin.state === 'saint' && card.vsMark === 'slaughter' && p.virtueSin.merit <= 5) {
+        score -= 10; // avoid accidental corruption!
+      } else if (p.virtueSin.state === 'demon' && card.vsMark === 'justice') {
+        score -= 8;
+      } else if (wantGood && card.vsMark === 'justice') {
+        score += 2.2;
+      } else if (!wantGood && card.vsMark === 'slaughter') {
+        score += 2.2;
+      }
+    }
+
+    // 時序一 debt repayment needs
+    if (p.trait === 'chronos' && p.chronos.debts.length > 0) {
+      const hasAtkDebt = p.chronos.debts.some((d) => d.type === 'attack' || d.type === 'attr_attack');
+      const hasDefDebt = p.chronos.debts.some((d) => d.type === 'defense');
+      const hasAttrDefDebt = p.chronos.debts.some((d) => d.type === 'attr_defense');
+      if (hasAtkDebt && (id === 'basic_slash' || id === 'fire_enchant')) score += 4.5;
+      if (hasDefDebt && id === 'guard') score += 5.0;
+      if (hasAttrDefDebt && id === 'element_shield') score += 5.0;
+    }
+
+    return { card, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  const needCount = judgeSlot !== null ? 4 : 5;
+  const chosen = scored.slice(0, needCount).map((s) => s.card);
+
+  // Order chosen cards tactically into open slots
+  const openSlotIndices = [0, 1, 2, 3, 4].filter((i) => i !== judgeSlot);
+  const slots = new Array(5).fill(null);
+
+  // Place Judgement card on judgeSlot first
+  if (judgeSlot !== null && p.judgement.derivedHand.length === 3) {
+    const theme = p.judgement.currentTheme;
+    const enemyAttacks = enemy.hand.filter((c) => ['basic_slash', 'divine_smite', 'eclipse_codex'].includes(c.cardId)).length;
+    const enemyHeals = enemy.hand.filter((c) => ['heal', 'discern', 'water_enchant'].includes(c.cardId)).length;
+    let pickId = 'judge_abstain';
+    if (theme === 'forbid_attack') {
+      if (enemyAttacks >= 3 && rng() < 0.7) pickId = 'judge_guilty';
+      else if (enemyAttacks <= 1 && rng() < 0.7) pickId = 'judge_innocent';
+      else pickId = rng() < 0.55 ? 'judge_guilty' : rng() < 0.8 ? 'judge_innocent' : 'judge_abstain';
+    } else {
+      if (enemy.hp < enemy.maxHp - 5 && enemyHeals >= 2 && rng() < 0.65) pickId = 'judge_guilty';
+      else pickId = rng() < 0.65 ? 'judge_innocent' : 'judge_guilty';
+    }
+    const jCard = p.judgement.derivedHand.find((c) => c.cardId === pickId) || p.judgement.derivedHand[0];
+    slots[judgeSlot] = { card: jCard };
+  }
+
+  // Sort chosen cards into smart tactical order:
+  // 1) nightfall (if day) / time_flaw early
+  // 2) enchants & armor_break before basic_slash
+  // 3) moon_enhance right before eclipse_codex or full/crescent slot
+  const ordered = [];
+  const remaining = [...chosen];
+
+  const takeFirst = (pred) => {
+    const idx = remaining.findIndex(pred);
+    if (idx === -1) return null;
+    return remaining.splice(idx, 1)[0];
+  };
+
+  // Nightfall first if Day
+  if (p.trait === 'moon' && !p.moon.isNight) {
+    const nf = takeFirst((c) => c.cardId === 'nightfall');
+    if (nf) ordered.push(nf);
+  }
+  // Time flaw early
+  const tf = takeFirst((c) => c.cardId === 'time_flaw');
+  if (tf) ordered.push(tf);
+
+  // Pair enchant -> slash combos
+  while (remaining.length > 0) {
+    const ench = takeFirst((c) => CARDS[c.cardId]?.category === 'enchant');
+    if (ench) {
+      ordered.push(ench);
+      const slash = takeFirst((c) => c.cardId === 'basic_slash');
+      if (slash) ordered.push(slash);
+      continue;
+    }
+    const me = takeFirst((c) => c.cardId === 'moon_enhance');
+    if (me) {
+      ordered.push(me);
+      const ec = takeFirst((c) => c.cardId === 'eclipse_codex');
+      if (ec) ordered.push(ec);
+      continue;
+    }
+    ordered.push(remaining.shift());
+  }
+
+  // Assign ordered cards into openSlotIndices
+  const enemyElem = guessEnemyPrimaryElement(enemy);
+  let tianqingAssigned = false;
+  let atkFruitAssigned = false;
+  let defFruitAssigned = false;
+
+  // Track projected debts so AI repays accurately
+  let projPhysDebt = p.chronos.debts.filter((d) => d.type === 'attack').reduce((s, d) => s + d.layers, 0);
+  let projAttrDebt = p.chronos.debts.filter((d) => d.type === 'attr_attack').reduce((s, d) => s + d.layers, 0);
+  let projDefDebt = p.chronos.debts.filter((d) => d.type === 'defense').length;
+  let projAttrDefDebt = p.chronos.debts.filter((d) => d.type === 'attr_defense').length;
+  let simEnchant = p.enchant ? { ...p.enchant } : null;
+
+  for (let k = 0; k < openSlotIndices.length; k++) {
+    const sIdx = openSlotIndices[k];
+    const card = ordered[k];
+    const order = { card };
+
+    if (card.cardId === 'element_shield') {
+      order.shieldElement = enemyElem;
+    }
+
+    // Track simulated enchant
+    if (CARDS[card.cardId]?.category === 'enchant') {
+      const el = CARDS[card.cardId].enchantElement;
+      if (simEnchant && simEnchant.element === el) simEnchant.stacks += 1;
+      else simEnchant = { element: el, stacks: 1 };
+    }
+
+    // 善惡一 【天傾】
+    if (
+      p.trait === 'virtue_sin' &&
+      p.virtueSin.state === 'heaven_lord' &&
+      p.virtueSin.heavenMight >= 4 &&
+      !tianqingAssigned &&
+      card.cardId === 'basic_slash'
+    ) {
+      order.useTianqing = true;
+      tianqingAssigned = true;
+    }
+
+    // 時序一 debt repayment & fruits
+    if (p.trait === 'chronos') {
+      if (card.cardId === 'basic_slash') {
+        const isAttr = Boolean(simEnchant && simEnchant.stacks > 0);
+        if (isAttr && projAttrDebt > 0) {
+          order.repayDebt = true;
+          order.targetTimeMark = enemy.chronos.timeMarks[0]?.slotIdx || 1;
+          projAttrDebt = Math.max(0, projAttrDebt - (3 + simEnchant.stacks * (simEnchant.element === 'fire' ? 2 : 1)));
+        } else if (!isAttr && projPhysDebt > 0) {
+          order.repayDebt = true;
+          order.targetTimeMark = enemy.chronos.timeMarks[0]?.slotIdx || 1;
+          projPhysDebt = Math.max(0, projPhysDebt - 3);
+        }
+        simEnchant = null;
+      } else if (card.cardId === 'guard' && projDefDebt > 0) {
+        order.repayDebt = true;
+        projDefDebt -= 1;
+      } else if (card.cardId === 'element_shield' && projAttrDefDebt > 0) {
+        order.repayDebt = true;
+        projAttrDefDebt -= 1;
+      }
+
+      // Attach Attack Fruit on time_flaw slot or Slot 0 if debts are light
+      if (
+        !atkFruitAssigned &&
+        p.chronos.debts.length <= 1 &&
+        (card.cardId === 'time_flaw' || k === 0)
+      ) {
+        const hasFirePlan = ordered.some((c) => c.cardId === 'fire_enchant') && ordered.some((c) => c.cardId === 'basic_slash');
+        const amount = hasFirePlan ? 8 : 6;
+        order.attackFruit = {
+          element: hasFirePlan ? 'fire' : 'physical',
+          amount,
+          overwriteSlot: enemy.chronos.timeMarks.length >= 2 && p.chronos.causeLoop >= 1 ? 1 : null,
+        };
+        atkFruitAssigned = true;
+        if (hasFirePlan) projAttrDebt += amount;
+        else projPhysDebt += amount;
+      }
+
+      // Attach Defense Fruit occasionally if low HP and no defense debt
+      if (!defFruitAssigned && p.hp < 55 && projDefDebt === 0 && k === 2 && card.cardId !== 'guard') {
+        order.defenseFruit = { mode: 'physical' };
+        defFruitAssigned = true;
+      }
+    } else if (card.cardId === 'basic_slash') {
+      simEnchant = null;
+    }
+
+    slots[sIdx] = order;
+  }
+
+  return slots;
+}

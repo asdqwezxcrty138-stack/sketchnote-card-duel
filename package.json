@@ -1,0 +1,19 @@
+{
+  "name": "sketchnote-card-duel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "1v1 心理博弈卡牌對戰遊戲（基礎規則 v1.2 + 五大特性：月華一、審判一、星宿一、時序一、善惡一）— 視覺筆記手繪風格測試版",
+  "scripts": {
+    "test": "node tests/engine.test.mjs",
+    "build": "node scripts/build-standalone.mjs",
+    "start": "node server.mjs",
+    "host:public": "node scripts/host-public.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "cloudflared": "^0.9.0"
+  }
+}

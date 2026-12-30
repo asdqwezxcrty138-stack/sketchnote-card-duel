@@ -773,6 +773,66 @@ button, input, select {
   opacity: 1;
   visibility: visible;
 }
+.sticky-note-popover.wide-note {
+  width: 332px;
+}
+.chip[data-note-passive], .moon-dot[data-note-moon] {
+  cursor: help;
+}
+.chip[data-note-passive]:hover {
+  box-shadow: 2px 2px 0 var(--ink);
+  transform: translateY(-1px);
+}
+.palace-prog-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.palace-mini-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 7px;
+  border: 1.6px solid var(--ink);
+  border-radius: 7px;
+  background: var(--paper);
+  font-weight: 700;
+  font-size: 0.78rem;
+  cursor: help;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+.palace-mini-chip.active-palace {
+  background: #FFF3B0;
+  box-shadow: 1.5px 1.5px 0 var(--ink);
+}
+.palace-mini-chip.has-marks {
+  background: #E7F4EC;
+}
+.palace-mini-chip.active-palace.has-marks {
+  background: #FFE98A;
+}
+.palace-mini-chip:hover {
+  transform: translateY(-1px);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.mansion-note-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 4px;
+}
+.mansion-note-row {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 0.79rem;
+  line-height: 1.38;
+}
+.mansion-note-row.missing {
+  color: var(--ink-soft);
+  opacity: 0.72;
+}
 .sticky-note-popover::before {
   content: '';
   position: absolute;
@@ -798,9 +858,11 @@ button, input, select {
 }
 .sticky-note-cat {
   margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 0.72rem;
   font-weight: 700;
-  padding: 1px 7px;
+  padding: 1px 8px;
   border: 1.5px solid var(--ink);
   border-radius: 999px;
   background: var(--paper-card);

@@ -1,6 +1,7 @@
 import {
   CARDS,
   CHRONOS_ATTACK_ELEMENTS,
+  CROSS_PALACE_COMBOS,
   ELEMENTS,
   MANSION_BY_ID,
   MOON_PHASES,
@@ -886,36 +887,170 @@ function renderLobby() {
   `;
 }
 
+// Per-render registry of passive/status sticky-note entries
+let passiveNotes = new Map();
+let passiveNoteSeq = 0;
+function registerPassiveNote(entry) {
+  const id = `pn_${++passiveNoteSeq}`;
+  passiveNotes.set(id, entry);
+  return id;
+}
+
 function renderTraitResources(p, pid, isSelfActive) {
   const chips = [];
+  const addChip = (cls, label, note) => {
+    const nid = registerPassiveNote(note);
+    chips.push(`<span class="chip ${cls}" data-note-passive="${nid}">${label}</span>`);
+  };
 
+  // === Base & Control Statuses ===
   if (p.enchant && p.enchant.stacks > 0) {
     const el = ELEMENTS[p.enchant.element];
-    chips.push(`<span class="chip yellow">✨ ${el.short}附魔 ×${p.enchant.stacks}</span>`);
+    const st = p.enchant.stacks;
+    const extraText =
+      p.enchant.element === 'fire'
+        ? `額外 <strong>+${st * 2} 火傷</strong>（下次劍招基礎總計 ${3 + st * 2} 火傷）`
+        : p.enchant.element === 'water'
+          ? `額外 <strong>+${st} 水傷並回復 ${st} 血</strong>（下次劍招基礎總計 ${3 + st} 水傷）`
+          : `額外 <strong>+${st} 雷傷</strong>（下次劍招基礎總計 ${3 + st} 雷傷）`;
+    addChip('yellow', `✨ ${el.short}附魔 ×${st}`, {
+      icon: p.enchant.element,
+      title: `${el.name}附魔（×${st} 層）`,
+      badge: '附魔',
+      body: `下一次《基礎劍招》將消耗全部層數並整次轉為<strong>${el.name}</strong>，${extraText}。`,
+      extra: '同屬性可無限疊加並跨輪保留；打出異屬性附魔會取代並重置為 1 層。',
+    });
   }
-  if (p.armorBreakTurns > 0) chips.push(`<span class="chip red">💔 破甲 (${p.armorBreakTurns})</span>`);
-  if (p.shackleTurns > 0) chips.push(`<span class="chip purple">🔒 禁錮 (${p.shackleTurns})</span>`);
-  if (p.nextActionNullified) chips.push(`<span class="chip dark">⛔ 下格無效化</span>`);
+  if (p.armorBreakTurns > 0) {
+    addChip('red', `💔 破甲 (${p.armorBreakTurns})`, {
+      icon: 'armor_break',
+      title: `破甲狀態（剩餘 ${p.armorBreakTurns} 行動）`,
+      badge: '負面',
+      body: '生效期間打出的《防禦》（含物理《防禦．果》）失效；若為星宿【玄武】，受擊減傷亦暫時失效。',
+      extra: '不會影響《無敵》的絕對抗性。',
+    });
+  }
+  if (p.shackleTurns > 0) {
+    addChip('purple', `🔒 禁錮 (${p.shackleTurns})`, {
+      icon: 'shackle',
+      title: `禁錮狀態（剩餘 ${p.shackleTurns} 行動）`,
+      badge: '負面',
+      body: '生效期間打出的《閃避》直接失效（無法進行閃避判定）。',
+    });
+  }
+  if (p.nextActionNullified) {
+    const srcName = p.nextActionNullifySource === 'ice' ? '【北宮．玄武】冰屬性凍結' : '滿月《月相強化》';
+    addChip('dark', '⛔ 下格無效化', {
+      icon: 'shackle',
+      title: '行動無效化',
+      badge: '控場',
+      body: `受到 <strong>${srcName}</strong> 影響，下一行動格打出的卡牌直接進入棄牌堆，不觸發攻防與輔助效果。`,
+      extra: '不影響月華格末《蓄能》、既有機制召喚物、審判牌與《無敵》。',
+    });
+  }
 
-  if (p.judgement.publicOpinion > 0) chips.push(`<span class="chip yellow">📣 輿論 ×${p.judgement.publicOpinion}</span>`);
-  if (p.virtueSin.salvation > 0) chips.push(`<span class="chip blue">🕊️ 超渡 ×${p.virtueSin.salvation} (-${Math.min(100, p.virtueSin.salvation * 2)}%)</span>`);
-  if (p.virtueSin.karmaFire > 0) chips.push(`<span class="chip red">🔥 業火 ×${p.virtueSin.karmaFire} (+${p.virtueSin.karmaFire}%)</span>`);
-  if (p.virtueSin.offering > 0) chips.push(`<span class="chip red">🩸 祭品 ×${fmtNum(p.virtueSin.offering)}</span>`);
-  if (p.virtueSin.shadowSplitTurns > 0) chips.push(`<span class="chip purple">👤 分影 (${p.virtueSin.shadowSplitTurns})</span>`);
-  if (p.virtueSin.tauntedByShadow) chips.push(`<span class="chip dark">👁️ 被嘲諷</span>`);
-  if (p.chronos.timeFlawTurns > 0) chips.push(`<span class="chip blue">⏱️ 時隙破綻 +3 (${p.chronos.timeFlawTurns})</span>`);
-  if (p.chronos.soulBar > 0) chips.push(`<span class="chip purple">👻 靈魂血條 ${fmtNum(p.chronos.soulBar)}（負血免死）</span>`);
+  // === Cross-Trait Debuffs / Marks ===
+  if (p.judgement.publicOpinion > 0) {
+    addChip('yellow', `📣 輿論 ×${p.judgement.publicOpinion}`, {
+      icon: 'scales',
+      title: `輿論反制（×${p.judgement.publicOpinion} 層）`,
+      badge: '反制標記',
+      body: '當對手【審判一】在「禁止攻擊」主題猜中時，自動消耗 1 層【輿論】使其該次審判完全無效，並反令對手 +1【不公】。',
+      extra: '不干擾「禁止治療」與「不予評價」。',
+    });
+  }
+  if (p.virtueSin.salvation > 0) {
+    const redPct = Math.min(100, p.virtueSin.salvation * 2);
+    addChip('blue', `🕊️ 超渡 ×${p.virtueSin.salvation} (-${redPct}%)`, {
+      icon: 'halohands',
+      title: `超渡減傷（${p.virtueSin.salvation} 層）`,
+      badge: '減益',
+      body: `每層使自身造成的攻擊傷害降低 2%（採加算累計），目前造成傷害 <strong>-${redPct}%</strong>（50 層降至 0 傷）。`,
+    });
+  }
+  if (p.virtueSin.karmaFire > 0) {
+    addChip('red', `🔥 業火 ×${p.virtueSin.karmaFire} (+${p.virtueSin.karmaFire}%)`, {
+      icon: 'fire',
+      title: `業火易傷（${p.virtueSin.karmaFire} 層）`,
+      badge: '減益',
+      body: `每層使自身承受的攻擊傷害提高 1%（採加算累計），目前承傷 <strong>+${p.virtueSin.karmaFire}%</strong>。`,
+      extra: '聖人／天界聖光傷與魔物連協傷不吃【業火】增傷。',
+    });
+  }
+  if (p.virtueSin.offering > 0) {
+    const tiers = Math.floor(p.virtueSin.offering / 5);
+    addChip('red', `🩸 祭品 ×${fmtNum(p.virtueSin.offering)}`, {
+      icon: 'halohands',
+      title: `祭品（${fmtNum(p.virtueSin.offering)} 層）`,
+      badge: '減益',
+      body: `每完整 5 層使閃避率降低 4%（目前 <strong>-${tiers * 4}%</strong>），且每次受敵攻擊命中時令敵額外獲得 <strong>+${tiers} 層【罪孽】</strong>。`,
+    });
+  }
+  if (p.virtueSin.shadowSplitTurns > 0) {
+    addChip('purple', `👤 分影 (${p.virtueSin.shadowSplitTurns})`, {
+      icon: 'invincible',
+      title: `分影標記（剩餘 ${p.virtueSin.shadowSplitTurns} 行動）`,
+      badge: '天界減益',
+      body: '持有【分影】期間，若擊殺處於【天界之主】的對手，會觸發其一次性【奪捨】復活並反奪我方血量與最大血量上限。',
+    });
+  }
+  if (p.virtueSin.tauntedByShadow) {
+    addChip('dark', '👁️ 被嘲諷', {
+      icon: 'halohands',
+      title: '無相影魔【嘲諷】',
+      badge: '控場',
+      body: '下一次攻擊將強制改打在《無相影魔》身上，對敵方本體造成 0 點傷害後移除此狀態。',
+    });
+  }
+  if (p.chronos.timeFlawTurns > 0) {
+    addChip('blue', `⏱️ 時隙破綻 +3 (${p.chronos.timeFlawTurns})`, {
+      icon: 'time_flaw',
+      title: `時隙破綻（剩餘 ${p.chronos.timeFlawTurns} 階段）`,
+      badge: '易傷',
+      body: '承受攻擊傷害（含敵方【攻擊．因】對快照還債結算）固定 <strong>+3 點</strong>，計算於百分比減傷／增傷之前。',
+      extra: '不影響《攻擊．果》本身與間接非攻擊傷害。',
+    });
+  }
+  if (p.chronos.soulBar > 0) {
+    addChip('purple', `👻 靈魂血條 ${fmtNum(p.chronos.soulBar)}（負血免死）`, {
+      icon: 'hourglass',
+      title: `靈魂血條（${fmtNum(p.chronos.soulBar)} 點）`,
+      badge: '負血免死',
+      body: '只要持有靈魂血條（> 0），便處於【負血】狀態，<strong>不會因當前血量 ≤ 0 而死亡</strong>；直至靈魂血條歸零時解除【負血】並立即判定生死。',
+      extra: '若對方的攻擊債務到期違約，將清除對應靈魂血條並回復等量血量。',
+    });
+  }
   if (p.chronos.timeMarks.length > 0) {
     for (const tm of p.chronos.timeMarks) {
-      chips.push(`<span class="chip blue">📸 時間標記${tm.slotIdx === 1 ? '一' : '二'} (${tm.remainingTurns}格: ${tm.snapshot.label})</span>`);
+      addChip('blue', `📸 時間標記${tm.slotIdx === 1 ? '一' : '二'} (${tm.remainingTurns}格: ${tm.snapshot.label})`, {
+        icon: 'time_flaw',
+        title: `時間標記${tm.slotIdx === 1 ? '一' : '二'}（剩餘 ${tm.remainingTurns} 行動）`,
+        badge: '狀態快照',
+        body: `凍結狀態：<strong>${tm.snapshot.label}</strong>。<br/>敵方【時序一】可以【攻擊．因】劍招對此快照結算還債（傷害無條件捨去）。`,
+        extra: '每人至多同時持有 2 個時間標記，到期自動消散。',
+      });
     }
   }
 
+  // === 月華一 Resources ===
   if (p.trait === 'moon') {
-    chips.push(`<span class="chip dark">🌙 月 ×${p.moon.stacks}</span>`);
+    const n = p.moon.stacks;
+    const base = n >= 1 ? 3 : 2;
+    addChip('dark', `🌙 月 ×${n}`, {
+      icon: 'moon',
+      title: `專屬資源【月】（目前 ${n} 層）`,
+      badge: '月華資源',
+      body: `永久累積無上限，供《夜幕降臨》(耗1)、《月相強化》(耗2/4)、《蝕月禁典》(耗盡) 使用。<br/>若此刻施放《蝕月禁典》預估暗傷：<br/>• 新月 <strong>${fmtNum(base * 1.1 + n)}</strong>｜弦月 <strong>${fmtNum(base * 1.2 + 2 * n)}</strong>｜滿月 <strong>${fmtNum(base * 1.6 + 3 * n)}</strong>`,
+      extra: n >= 31 ? '★ 已達 31 層以上：滿月《蝕月禁典》將無法被閃避且無視暗盾！' : '滿月消耗 ≥ 31 層【月】時《蝕月禁典》無法閃避。',
+    });
     if (p.moon.nightfallCount > 0) {
       const rate = Math.min(100, 50 * Math.pow(1.3, p.moon.nightfallCount));
-      chips.push(`<span class="chip purple">🌃 夜幕閃避 ${rate.toFixed(0)}%</span>`);
+      addChip('purple', `🌃 夜幕閃避 ${rate.toFixed(0)}%`, {
+        icon: 'nightfall',
+        title: `夜幕降臨閃避加成（本輪 ${p.moon.nightfallCount} 次）`,
+        badge: '本輪增益',
+        body: `本輪打出《閃避》的基礎閃避率提升為 <strong>${rate.toFixed(1)}%</strong>（50% × 1.3^${p.moon.nightfallCount}，上限 100%）。`,
+      });
     }
     const phasesHtml = p.moon.phases
       .map((ph, i) => {
@@ -927,10 +1062,32 @@ function renderTraitResources(p, pid, isSelfActive) {
     chips.push(`<span class="moon-phases-bar">${p.moon.isNight ? '【夜幕】' : '【白晝】'}${phasesHtml}</span>`);
   }
 
+  // === 審判一 Resources ===
   if (p.trait === 'judgement') {
     const j = p.judgement;
-    chips.push(`<span class="chip yellow">⚖️ 威望 ${j.prestige}${j.authority ? ' ★權威' : ''}</span>`);
-    chips.push(`<span class="chip red">⚠️ 不公 ${j.injustice}${j.unrighteous ? ' ☠不義' : ''}</span>`);
+    const pMult = Math.pow(j.authority ? 0.8 : 0.9, j.prestige);
+    const sanction = (4 + 3 * j.prestige) * (j.authority ? 1.2 : 1.0);
+    addChip('yellow', `⚖️ 威望 ${j.prestige}${j.authority ? ' ★權威' : ''}`, {
+      icon: 'scales',
+      title: `威望 ${j.prestige} 層${j.authority ? ' ＋【權威】強化中' : ''}`,
+      badge: '審判被動',
+      body: `• 最大血量上限：<strong>+${j.prestige * (j.authority ? 10 : 5)}</strong><br/>• 實受傷害倍率：<strong>×${(pMult * 100).toFixed(1)}%</strong>（每層${j.authority ? '減傷 20%' : '減傷 10%'}）<br/>• 當前《神罰．制裁》原始雷傷：<strong>${fmtNum(sanction)}</strong>`,
+      extra: j.authority
+        ? '★ 持有【權威】：《神罰．制裁》×1.2，且「禁止攻擊」猜錯時可消耗權威抵銷 1 次【不公】懲罰！'
+        : '累積達 3 層【威望】立即觸發【權威】並清空全部【不公／不義】。',
+    });
+
+    const iMult = Math.pow(j.unrighteous ? 1.15 : 1.1, j.injustice);
+    addChip('red', `⚠️ 不公 ${j.injustice}${j.unrighteous ? ' ☠不義' : ''}`, {
+      icon: 'guilty',
+      title: `不公 ${j.injustice} 層${j.unrighteous ? ' ＋【不義】惡化中' : ''}`,
+      badge: '審判懲罰',
+      body: `• 最大血量上限：<strong>-${j.injustice * (j.unrighteous ? 10 : 5)}</strong><br/>• 實受傷害倍率：<strong>×${(iMult * 100).toFixed(1)}%</strong>（每層${j.unrighteous ? '易傷 15%' : '易傷 10%'}）`,
+      extra: j.unrighteous
+        ? '☠ 已處於【不義】：需重新累積 3 層【威望】觸發【權威】才能清除。'
+        : '達 3 層【不公】會觸發【不義】：清空所有威望／權威並送給敵方 1 層【輿論】。',
+    });
+
     if (j.currentSlot !== null) {
       const showTheme =
         Boolean(j.currentTheme) &&
@@ -940,46 +1097,213 @@ function renderTraitResources(p, pid, isSelfActive) {
           ui.match.phase === 'round_end' ||
           ui.match.phase === 'finished');
       const tTxt = showTheme ? (j.currentTheme === 'forbid_attack' ? '禁止攻擊' : '禁止治療') : '主題隱藏';
-      chips.push(`<span class="chip yellow">📜 審判格 #${j.currentSlot + 1}（${tTxt}）</span>`);
+      addChip('yellow', `📜 審判格 #${j.currentSlot + 1}（${tTxt}）`, {
+        icon: 'discern',
+        title: `本輪審判格：第 ${j.currentSlot + 1} 格`,
+        badge: tTxt,
+        body: '審判方於此格僅能配置三張衍生審判牌（有罪／無罪／不予評價），翻牌時正式公告主題並結算。',
+        extra:
+          tTxt === '禁止攻擊'
+            ? '禁止攻擊：抓中敵方主動攻擊或猜中未攻 → +1 威望＋《神罰．制裁》（猜錯吃不公）。'
+            : tTxt === '禁止治療'
+              ? '禁止治療（無不公懲罰）：抓中敵方實際回血 → 回 5 血＋無效敵回血＋《神罰．詛咒》5 傷＆永降 5 上限。'
+              : '主題將於該格翻牌結算時揭曉！',
+      });
     }
   }
 
+  // === 星宿一 Resources (Palace, Spirits, Four Symbols, AND Detailed Held Marks!) ===
   if (p.trait === 'constellation') {
     const c = p.constellation;
-    const palName = c.palace ? PALACES[c.palace].name : '未進宮';
-    chips.push(`<span class="chip green">✨ ${palName}</span>`);
+    const palObj = c.palace ? PALACES[c.palace] : null;
+    const palDescMap = {
+      qinglong:
+        '• 物理攻擊轉為<strong>木屬性</strong>（木傷 20% 無視木盾）<br/>• 每層【四象．木】+10% 機率變異為<strong>風屬性</strong>（風傷吸血 20%）<br/>• 卡牌木／風傷 >0 疊 +1 木；滿 10 木自動《四海回春》（+20 上限、回 10 血、返 1 木）<br/>• 《破甲／禁錮》持續時間延長為 <strong>2 行動</strong>',
+      xuanwu:
+        '• 物理攻擊轉為<strong>水屬性</strong>（水傷 >10 永久 +2 最大血量上限）<br/>• 《防禦》額外 100% 擋水傷，且成功格擋回 1 血<br/>• 打帶星宿印記牌 +1 水（玄武印記 +2 水）<br/>• 每層【四象．水】+3% 機率變異為<strong>冰屬性</strong>（命中凍結敵下格並清四象水）',
+      baihu:
+        '• 《基礎劍招》固定基礎傷害 <strong>+1（3→4）</strong><br/>• 物理攻擊自帶 <strong>25% 基礎暴率、+50% 基礎暴傷</strong><br/>• 每層【四象．金】額外 +2.5% 暴率（上限 100%）、+5% 暴傷（無上限）',
+      zhuque:
+        '• 卡牌火屬性傷害 >0 時，50% 疊 +2【四象．火】、50% 疊 +1 火<br/>• 整局首次達 <strong>10 / 20 / 30 層火</strong> 自動免費施放《南明神焰》（10 火傷）<br/>• 滿 30 層跨宮合擊可<strong>保留朱雀雙召喚並獲得【涅槃】復活</strong>',
+    };
+    addChip('green', `✨ ${palObj ? palObj.name : '未進宮'}`, {
+      icon: 'star',
+      title: palObj ? `當前宮位：【${palObj.name}】` : '尚未進宮（無宮位狀態）',
+      badge: '星宿宮位',
+      body: palObj
+        ? palDescMap[palObj.id]
+        : '打出帶星宿印記的卡牌可收集對應七宿；集齊任一宮位全部 7 宿後，立即清空全部標記並發動《四靈》進宮！',
+      extra: '規則重點：二十八星宿個別強化效果「僅於處於對應宮位時生效」。',
+      wide: true,
+    });
+
     if (c.spirits.length > 0) {
-      const spTxt = c.spirits.map((s) => (s.heaven ? PALACES[s.palace].heavenSpiritName : PALACES[s.palace].spiritName)).join(' + ');
-      chips.push(`<span class="chip yellow">🐉 召喚：${spTxt}</span>`);
+      const spTxt = c.spirits
+        .map((s) => (s.heaven ? PALACES[s.palace].heavenSpiritName : PALACES[s.palace].spiritName))
+        .join(' + ');
+      const spLines = c.spirits.map((s) => {
+        if (s.palace === 'qinglong') {
+          return `• <strong>《${s.heaven ? '天靈．青龍' : '青龍'}》</strong>：每格 ${s.heaven ? '30%' : '20%'} 疊 +1 木並打 <strong>${s.heaven ? '7' : '5'} 木傷</strong>（可轉風吸血）`;
+        }
+        if (s.palace === 'xuanwu') {
+          return `• <strong>《${s.heaven ? '天靈．玄武' : '玄武'}》</strong>：受擊（無破甲）${s.heaven ? '80%' : '50%'} 減傷 <strong>${s.heaven ? '7' : '5'} 點</strong>並疊 +${s.heaven ? '8' : '5'} 四象水`;
+        }
+        if (s.palace === 'baihu') {
+          return `• <strong>《${s.heaven ? '天靈．白虎' : '白虎'}》</strong>：物理命中 >0 時連協追加 <strong>${s.heaven ? '4' : '2'} 物理傷</strong>（可暴擊）並疊 +1 四象金`;
+        }
+        return `• <strong>《${s.heaven ? '天靈．朱雀' : '朱雀'}》</strong>：每格穩定造成 <strong>${s.heaven ? '2' : '1'} 火傷</strong>並疊 +${s.heaven ? '3' : '1'} 四象火`;
+      });
+      addChip('yellow', `🐉 召喚：${spTxt}`, {
+        icon: 'star',
+        title: `場上星宿召喚物（${c.spirits.length} 隻）`,
+        badge: '召喚被動',
+        body: spLines.join('<br/>'),
+        extra: '召喚物傷害屬於被動開火，不計入主動攻擊違規，且可穿透《無敵》。',
+        wide: true,
+      });
     }
-    chips.push(
-      `<span class="chip">木${c.fourSymbols.wood} / 水${c.fourSymbols.water} / 金${c.fourSymbols.metal} / 火${c.fourSymbols.fire}</span>`
-    );
-    if (c.beimingShieldTurns > 0) chips.push(`<span class="chip blue">🛡️ 北冥玄盾 (${c.beimingShieldTurns})</span>`);
-    if (c.nirvana) chips.push(`<span class="chip red">🔥 涅槃就緒</span>`);
-    const prog = Object.values(PALACES)
-      .map((pal) => {
-        const cnt = pal.mansions.filter((m) => c.marks.includes(m.id)).length;
-        return `${pal.short[0]}${cnt}/7`;
-      })
-      .join(' ');
-    chips.push(`<span class="chip" title="目前已收集七宿進度">⭐ ${prog}</span>`);
+
+    const fs = c.fourSymbols;
+    const windPct = Math.min(100, fs.wood * 10);
+    const icePct = Math.min(100, fs.water * 3);
+    const hasZi = c.palace === 'baihu' && c.marks.includes('bh_zi');
+    const hasShen = c.palace === 'baihu' && c.marks.includes('bh_shen');
+    const critPct = Math.min(100, 25 + fs.metal * 2.5 + (hasZi ? 5 : 0));
+    const critBonus = 50 + fs.metal * 5 + (hasShen ? 10 : 0);
+    const firedTh = [10, 20, 30].map((t) => `${t}${c.fireThresholdsTriggered?.[t] ? '✓' : ''}`).join('/');
+    addChip('', `木${fs.wood} / 水${fs.water} / 金${fs.metal} / 火${fs.fire}`, {
+      icon: 'star',
+      title: '四象層數即時換算',
+      badge: '四象資源',
+      body: `• <strong>木 ${fs.wood}</strong>：木轉風機率 <strong>${windPct}%</strong>（滿 10 觸發《四海回春》）<br/>• <strong>水 ${fs.water}</strong>：水轉冰機率 <strong>${icePct}%</strong>（命中凍結敵下格）<br/>• <strong>金 ${fs.metal}</strong>：白虎暴率 <strong>${fmtNum(critPct)}%</strong>／暴傷 <strong>+${critBonus}%</strong><br/>• <strong>火 ${fs.fire}</strong>：《南明神焰》門檻 [${firedTh}]（≥30 跨宮保朱雀）`,
+      wide: true,
+    });
+
+    if (c.beimingShieldTurns > 0) {
+      addChip('blue', `🛡️ 北冥玄盾 (${c.beimingShieldTurns})`, {
+        icon: 'shield',
+        title: `北冥玄盾（剩餘 ${c.beimingShieldTurns} 行動）`,
+        badge: '天靈增益',
+        body: '生效期間獲得 <strong>25% 最終減傷</strong>（所有承傷 ×0.75）。',
+      });
+    }
+    if (c.nirvana) {
+      const zq = c.spirits.find((s) => s.palace === 'zhuque');
+      addChip('red', '🔥 涅槃就緒', {
+        icon: 'fire',
+        title: '【涅槃】一次性復活（就緒）',
+        badge: '免死復活',
+        body: zq?.heaven
+          ? '致死時自動復活至 <strong>20 血</strong>，並免費施放一次 <strong>10 火傷《南明神焰》</strong>（移除天靈朱雀，整局限 1 次）。'
+          : '致死時自動復活至 <strong>10 血</strong>（移除朱雀，整局限 1 次）。',
+      });
+    }
+
+    // ⭐ Detailed hoverable chips for EACH of the 4 Palaces' Held Marks!
+    const palChips = Object.values(PALACES).map((pal) => {
+      const heldList = pal.mansions.filter((m) => c.marks.includes(m.id));
+      const missingList = pal.mansions.filter((m) => !c.marks.includes(m.id));
+      const isCurPal = c.palace === pal.id;
+      const curSpirit = c.palace ? c.spirits.find((s) => s.palace === c.palace) : null;
+
+      let goalHint = '';
+      if (!c.palace) {
+        goalHint = `集齊 7 宿發動《四靈．${pal.short}》進入【${pal.name}】`;
+      } else if (isCurPal) {
+        goalHint = curSpirit?.heaven
+          ? '本宮已升級為《天靈》最終形態'
+          : `再次集齊 7 宿升級《${pal.heavenSpiritName}》並施放進階大招`;
+      } else {
+        const combo = CROSS_PALACE_COMBOS[`${c.palace}->${pal.id}`];
+        if (combo) {
+          const enh = Boolean(curSpirit?.heaven || (c.palace === 'zhuque' && fs.fire >= 30));
+          const hits = enh ? combo.enhHits : combo.baseHits;
+          const hitTxt = hits.map((h) => `${h.amount}${ELEMENTS[h.element].short}`).join(' + ');
+          goalHint = `集齊 7 宿觸發跨宮合擊《${enh ? combo.enhName : combo.baseName}》（${hitTxt}）並轉進${pal.short}宮`;
+        }
+      }
+
+      const rowsHtml = [
+        ...heldList.map(
+          (m) =>
+            `<div class="mansion-note-row"><span><strong>✓【${m.short}】</strong></span><span>${m.desc}</span></div>`
+        ),
+        ...missingList.map(
+          (m) =>
+            `<div class="mansion-note-row missing"><span>○【${m.short}】</span><span>${m.desc}（尚未取得）</span></div>`
+        ),
+      ].join('');
+
+      const nid = registerPassiveNote({
+        icon: 'star',
+        title: `【${pal.name}】標記（${heldList.length}/7）`,
+        badge: isCurPal ? '生效中' : '未進此宮',
+        body:
+          heldList.length === 0
+            ? `<div style="color:var(--ink-soft);">目前尚未持有此宮位任何星宿標記。</div><div class="mansion-note-list">${rowsHtml}</div>`
+            : `<div>${isCurPal ? '<strong>★ 以下已持有標記正即時生效：</strong>' : '<strong>※ 非當前宮位（僅計七宿進度，暫不觸發個別加成）：</strong>'}</div><div class="mansion-note-list">${rowsHtml}</div>`,
+        extra: goalHint,
+        wide: true,
+      });
+
+      return `<span class="palace-mini-chip ${isCurPal ? 'active-palace' : ''} ${heldList.length > 0 ? 'has-marks' : ''}" data-note-passive="${nid}">${pal.short[0]}${heldList.length}/7</span>`;
+    });
+    chips.push(`<span class="palace-prog-group">⭐${palChips.join('')}</span>`);
   }
 
+  // === 時序一 Resources ===
   if (p.trait === 'chronos') {
     const ch = p.chronos;
-    chips.push(`<span class="chip blue">⏳ 閉環 ${ch.causeLoop}${ch.causeLoop >= 6 ? ' (15格)' : '/6'}</span>`);
+    addChip('blue', `⏳ 閉環 ${ch.causeLoop}${ch.causeLoop >= 6 ? ' (15格)' : '/6'}`, {
+      icon: 'hourglass',
+      title: `因果閉環（目前 ${ch.causeLoop} 層）`,
+      badge: ch.causeLoop >= 6 ? '15 格延長中' : '時序資源',
+      body: '以非物理（附魔）《基礎劍招》還債時 +1 層。<br/>• 達 <strong>6 層（嚴格 >5）</strong>時，後續新獲得的攻擊債期限延長為 <strong>15 行動</strong>。<br/>• 敵已有 2 個時間標記時，可耗 1 層覆蓋舊快照。',
+    });
     if (ch.debts.length === 0) {
-      chips.push(`<span class="chip green">✓ 無因果債務</span>`);
+      addChip('green', '✓ 無因果債務', {
+        icon: 'hourglass',
+        title: '目前無任何因果債務',
+        badge: '安全',
+        body: '可透過點擊已放置行動格附掛 0 行動《攻擊．果》或《防禦．果》透支未來。',
+      });
     } else {
       for (const d of ch.debts) {
+        const isAtk = d.type === 'attack' || d.type === 'attr_attack';
         const lbl =
           d.type === 'attack' ? '物債' : d.type === 'attr_attack' ? '屬債' : d.type === 'defense' ? '防債' : '盾債';
-        chips.push(`<span class="chip red">📜 ${lbl}×${d.layers} (${d.remainingTurns}格)</span>`);
+        const fullName =
+          d.type === 'attack'
+            ? '因果．攻擊（物理）'
+            : d.type === 'attr_attack'
+              ? '因果．屬性攻擊'
+              : d.type === 'defense'
+                ? '因果．防禦'
+                : '因果．屬性盾';
+        const repayWay =
+          d.type === 'attack'
+            ? '打出純物理《基礎劍招》並勾選【還債模式】對快照抵銷'
+            : d.type === 'attr_attack'
+              ? '打出附魔《基礎劍招》並勾選【還債模式】對快照抵銷（同時 +1 因果閉環）'
+              : d.type === 'defense'
+                ? '打出 1 張《防禦》並勾選【還債模式】1 比 1 抵銷'
+                : '打出 1 張《屬性盾》並勾選【還債模式】1 比 1 抵銷';
+        const penaltyTxt = isAtk
+          ? `自身最大血量永久 <strong>-${d.layers * 2}</strong>，且敵方清除對應靈魂血條並回血`
+          : `自身最大血量永久 <strong>-${fmtNum(Math.max(2, d.blockedDmg * 2))}</strong>（實擋 ${fmtNum(d.blockedDmg)}，保底扣 2）`;
+        addChip('red', `📜 ${lbl}×${d.layers} (${d.remainingTurns}格)`, {
+          icon: 'hourglass',
+          title: `【${fullName}】×${d.layers} 層`,
+          badge: `剩 ${d.remainingTurns} 行動`,
+          body: `• <strong>還債方式</strong>：${repayWay}<br/>• <strong>到期違約懲罰</strong>：${penaltyTxt}`,
+          extra: isAtk ? '⚠ 持有未清償攻擊債期間，我方非還債傷害至多使敵方剩 1 血！' : '防禦債固定 10 行動，不受因果閉環延長。',
+          wide: true,
+        });
       }
     }
   }
 
+  // === 善惡一 Resources ===
   if (p.trait === 'virtue_sin') {
     const vs = p.virtueSin;
     const stateMap = {
@@ -989,15 +1313,75 @@ function renderTraitResources(p, pid, isSelfActive) {
       demon: '【惡魔】',
       demon_lord: '【魔界之主】',
     };
-    chips.push(`<span class="chip yellow">☯ ${stateMap[vs.state]}${vs.corrupted ? '（墮化）' : ''}</span>`);
-    chips.push(`<span class="chip">功德 ${vs.merit} ｜ 罪孽 ${vs.sin}</span>`);
-    if (vs.state === 'heaven_lord') chips.push(`<span class="chip yellow">⚡ 天威 ${vs.heavenMight}</span>`);
-    if (vs.saintRoundDR) chips.push(`<span class="chip blue">🛡️ 聖減20%</span>`);
+    const stateDetail = {
+      none: '牌庫標記 50% 正義／50% 殺戮。累積 20 功德進入【聖人】，累積 20 罪孽進入【惡魔】。',
+      saint: '標記 80% 正義／20% 殺戮。打正義牌附 <strong>2 光傷</strong>；正義格擋成功疊 +2【超渡】並啟本輪 20% 減傷；達 40 功德晉升【天界之主】。誤打殺戮牌有【墮化】風險！',
+      heaven_lord: '最終形態鎖定（100% 正義）。《防禦》全轉《無敵》（功德 ≥11 耗 10 全免手牌傷並疊【天威】），打正義牌 +2 功德與 2 光傷；帶一次性【奪捨】復活。',
+      demon: '標記 20% 正義／80% 殺戮。掉血與打殺戮累積【血池】（每 10 層 +1 傷，被擋削敵 1 上限疊【祭品】）；滿 45 血池可展開【魔界之門】。誤打正義牌扣 1 罪孽自傷 1 血（0 罪孽則退出）。',
+      demon_lord: '最終形態鎖定（100% 殺戮）。打殺戮牌 +2 罪孽（攻擊命中 +4 罪孽與 +1 業火）；我方攻擊造傷 >0 時場上全體魔物依序連協開火！',
+    };
+    addChip('yellow', `☯ ${stateMap[vs.state]}${vs.corrupted ? '（墮化）' : ''}`, {
+      icon: 'halohands',
+      title: `善惡形態：${stateMap[vs.state]}`,
+      badge: vs.lockedFinal ? '最終形態' : '成長階段',
+      body: stateDetail[vs.state],
+      extra: vs.corrupted ? '☠ 永久【墮化】標記：受到光屬性傷害 ×1.50、受到暗屬性傷害 ×0.90。' : null,
+      wide: true,
+    });
+
+    addChip('', `功德 ${vs.merit} ｜ 罪孽 ${vs.sin}`, {
+      icon: 'halohands',
+      title: `功德 ${vs.merit} ／ 罪孽 ${vs.sin}`,
+      badge: '陣營資源',
+      body: '• <strong>功德</strong>：20 進【聖人】、40 晉升【天界之主】；天界《無敵》功德 ≥11 耗 10 全免手牌傷害；【奪捨】每 10 功德折算 1 血。<br/>• <strong>罪孽</strong>：20 進【惡魔】；惡魔誤打正義牌時每張耗 1 罪孽。',
+    });
+
+    if (vs.state === 'heaven_lord') {
+      addChip('yellow', `⚡ 天威 ${vs.heavenMight}`, {
+        icon: 'invincible',
+        title: `天威（目前 ${vs.heavenMight} 層）`,
+        badge: vs.heavenMight >= 4 ? '可宣告天傾！' : '天界資源',
+        body: `《無敵》擋下原始傷 ≥3 獲 +1 層（≥10 獲 +2 層）。<br/>達 <strong>4 層</strong>時可於《基礎劍招》宣告【天傾】：消耗全部 ${vs.heavenMight} 層，基礎 +${vs.heavenMight * 3}、最終 ×2、敵掛 5 格【分影】${vs.heavenMight >= 5 ? `，並溢層回 ${(vs.heavenMight - 4) * 10} 血` : ''}。`,
+      });
+    }
+    if (vs.saintRoundDR) {
+      addChip('blue', '🛡️ 聖減20%', {
+        icon: 'shield',
+        title: '聖人本輪減傷（20%）',
+        badge: '本輪生效',
+        body: '本輪已透過正義防禦牌成功格擋，本輪剩餘行動承受傷害 <strong>×0.80</strong>（同輪不疊加）。',
+      });
+    }
     if (vs.state === 'demon' || vs.state === 'demon_lord') {
-      chips.push(`<span class="chip red">🩸 血池 ${fmtNum(vs.bloodPool)}</span>`);
+      const flatBonus = Math.floor(vs.bloodPool / 10);
+      addChip('red', `🩸 血池 ${fmtNum(vs.bloodPool)}`, {
+        icon: 'fire',
+        title: `血池（${fmtNum(vs.bloodPool)} 層）`,
+        badge: flatBonus > 0 ? `+${flatBonus} 固傷` : '惡魔資源',
+        body: `每掉 1 血（或惡魔打殺戮牌）+1 層。<br/>• 目前每完整 10 層提供：攻擊最終傷害 <strong>+${flatBonus} 固定傷害</strong>；若攻擊被擋／閃避，改為永久削減敵方 1 點最大血量上限並疊【祭品】。<br/>• 達 45 層可展開【魔界之門】（每 15 層召喚 1 隻永久魔物）。`,
+        wide: true,
+      });
     }
     if (vs.demons.length > 0) {
-      chips.push(`<span class="chip dark">👹 魔物：${vs.demons.map((d) => d.name).join('、')}</span>`);
+      const dLines = vs.demons.map((d) => {
+        if (d.id === 'soul_hound') return '• <strong>《噬魂犬》</strong>：連協 1 暗傷並回復我方 1 血';
+        if (d.id === 'skeleton') return '• <strong>《骷髏》</strong>：連協 2 暗傷';
+        if (d.id === 'demon_general') {
+          return `• <strong>《魔將》</strong>：蓄力→5 無屬性重擊循環（目前：${d.chargeReady ? '<strong>重擊就緒 5 傷</strong>' : '待蓄力'}）`;
+        }
+        if (d.id === 'faceless_shadow') {
+          return `• <strong>《無相影魔》</strong>：連協 2 暗傷，10% 附加【嘲諷】（已觸發 ${d.tauntsUsed}/3 次）`;
+        }
+        return '• <strong>《焚世骨龍》</strong>：連協 2 暗傷；致死時自爆反炸 20 並鎖血 1 點至輪末';
+      });
+      addChip('dark', `👹 魔物：${vs.demons.map((d) => d.name).join('、')}`, {
+        icon: 'halohands',
+        title: `駐場魔物軍團（共 ${vs.demons.length} 隻）`,
+        badge: '連協進攻',
+        body: `每當我方本格攻擊對敵造成 >0 傷害時，依序觸發連協：<br/>${dLines.join('<br/>')}`,
+        extra: '魔物傷害不吃【業火】與【血池】增傷（暗傷對【墮化】仍 ×0.90）。',
+        wide: true,
+      });
     }
     if (
       vs.state === 'demon' &&
@@ -1860,6 +2244,10 @@ function renderRulesModal() {
 }
 
 function render(opts = {}) {
+  // Reset per-render passive tooltip registry
+  passiveNotes = new Map();
+  passiveNoteSeq = 0;
+
   // Capture scroll positions so clicking buttons (e.g. Deck Editor + / -) NEVER jumps back to top!
   const prevModal = appEl.querySelector('.modal-card');
   const savedModalScroll = prevModal && !opts.resetModalScroll ? prevModal.scrollTop : null;
@@ -1961,8 +2349,25 @@ function showStickyNoteForTarget(targetEl, clientX, clientY) {
 
   const cardId = targetEl.dataset.noteCard;
   const moonKey = targetEl.dataset.noteMoon;
+  const passiveId = targetEl.dataset.notePassive;
 
-  if (cardId && CARDS[cardId]) {
+  el.classList.remove('wide-note');
+
+  if (passiveId && passiveNotes.has(passiveId)) {
+    const note = passiveNotes.get(passiveId);
+    if (note.wide) el.classList.add('wide-note');
+    el.innerHTML = `
+      <div class="sticky-note-head">
+        ${getIconSvg(note.icon || 'star', 24)}
+        <div class="sticky-note-title">${note.title}</div>
+        ${note.badge ? `<span class="sticky-note-cat">${note.badge}</span>` : ''}
+      </div>
+      <div class="sticky-note-body">${note.body}</div>
+      ${note.extra ? `<div class="sticky-note-extra"><div>💡 ${note.extra}</div></div>` : ''}
+    `;
+    el.classList.add('visible');
+    positionStickyNote(clientX, clientY);
+  } else if (cardId && CARDS[cardId]) {
     const def = CARDS[cardId];
     const extras = [];
     if (targetEl.dataset.noteMansion && MANSION_BY_ID[targetEl.dataset.noteMansion]) {
@@ -2024,16 +2429,17 @@ function showStickyNoteForTarget(targetEl, clientX, clientY) {
   }
 }
 
+const NOTE_SELECTOR = '[data-note-card], [data-note-moon], [data-note-passive]';
 let activeNoteTarget = null;
 appEl.addEventListener('pointerover', (e) => {
-  const target = e.target.closest('[data-note-card], [data-note-moon]');
+  const target = e.target.closest(NOTE_SELECTOR);
   if (target) {
     activeNoteTarget = target;
     showStickyNoteForTarget(target, e.clientX, e.clientY);
   }
 });
 appEl.addEventListener('pointermove', (e) => {
-  const target = e.target.closest('[data-note-card], [data-note-moon]');
+  const target = e.target.closest(NOTE_SELECTOR);
   if (!target) {
     if (activeNoteTarget) {
       activeNoteTarget = null;

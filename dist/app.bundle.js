@@ -5724,6 +5724,7 @@ function renderTopbar() {
         }
       </div>
       <div class="topbar-right">
+        <span style="font-size:0.74rem;color:var(--ink-soft);font-family:var(--font-num);font-weight:700;">v1.5</span>
         <button class="btn btn-sm" data-action="open-rules">📖 規則速查表</button>
         <button class="btn btn-sm" data-action="toggle-mute">${ui.muted ? '🔇 靜音' : '🔊 音效'}</button>
         ${
@@ -6604,6 +6605,23 @@ function renderPlayerHud(pid, isTop) {
         })()
       : '';
 
+  const traitDef = TRAITS[p.trait];
+  let traitExtra = null;
+  if (p.trait === 'constellation') {
+    const heldNames = p.constellation.marks.map((id) => MANSION_BY_ID[id]?.name).filter(Boolean);
+    traitExtra = heldNames.length
+      ? `目前已持有 ${heldNames.length} 個星宿標記：${heldNames.join('、')}`
+      : '目前尚未持有任何星宿標記（移到下方 青／玄／白／朱 進度條可看七宿完整效果）';
+  }
+  const traitNoteId = registerPassiveNote({
+    icon: traitDef.badgeIcon,
+    title: `特性：《${traitDef.name}》`,
+    badge: traitDef.category,
+    body: traitDef.summary,
+    extra: traitExtra,
+    wide: true,
+  });
+
   return `
     <section class="sketch-box player-hud">
       <div class="hud-top">
@@ -6611,7 +6629,7 @@ function renderPlayerHud(pid, isTop) {
           ${getIconSvg(isTop ? 'playerRight' : 'playerLeft', 40)}
           <div>
             <div class="hud-name">${p.name} ${p.isAI ? '<span style="font-size:0.74rem;color:var(--ink-soft);">(AI)</span>' : ''} ${remoteConnBadge}</div>
-            <span class="trait-badge">${TRAITS[p.trait].name}</span>
+            <span class="trait-badge" data-note-passive="${traitNoteId}" style="cursor:help;">${traitDef.name}</span>
           </div>
         </div>
         <div class="hp-wrap">

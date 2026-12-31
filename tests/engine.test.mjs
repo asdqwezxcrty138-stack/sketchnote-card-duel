@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
-import { createMatchState, genUid, syncMaxHp } from '../src/engine/state.js';
+import { createMatchState, genUid, setDreamWalkOnAllAttackCards, syncMaxHp } from '../src/engine/state.js';
 import { openDemonGate, resolveSlot } from '../src/engine/resolver.js';
-import { finalizeRound, startNewRound, submitPlacement, resolveAllRemainingSlots } from '../src/engine/game.js';
+import {
+  buyDreamShopCard,
+  finalizeRound,
+  startNewRound,
+  submitPlacement,
+  resolveAllRemainingSlots,
+} from '../src/engine/game.js';
 
 function makeCard(cardId, extra = {}) {
   return { uid: genUid('t'), cardId, mansionMark: null, vsMark: null, causeMark: null, ...extra };
@@ -36,7 +42,7 @@ function test(name, fn) {
   }
 }
 
-console.log('=== 1. Base Rules v1.2 ===');
+console.log('=== 1. Base Rules v1.3 ===');
 
 test('Base Ex1: 2x Fire Enchant + Basic Slash (7 Fire) penetrates Guard', () => {
   const m = createMatchState({ p1Trait: 'none', p2Trait: 'none' });
@@ -129,6 +135,46 @@ test('Base Secrecy: Submitting P1 placement keeps P1 hand at 10 cards until P2 a
   assert.equal(m.phase, 'resolving');
   assert.equal(m.players.p1.hand.length, 5);
   assert.equal(m.players.p2.hand.length, 5);
+});
+
+test('Base v1.3: Lightning Enchant deals extra fixed +2 on failed Dodge (does NOT scale with stacks, NO trigger if shackled)', () => {
+  // rng 0.99 ensures dodge fails
+  const m = createMatchState({ p1Trait: 'none', p2Trait: 'none', rng: fixedRng([0.99]) });
+  m.round = 1;
+  m.players.p1.enchant = { element: 'lightning', stacks: 2 }; // 3 + 2 = 5 base + 2 failed dodge = 7
+  m.placements.p1 = [
+    makeOrder('basic_slash'),
+    makeOrder('shackle'),
+    makeOrder('lightning_enchant'),
+    makeOrder('basic_slash'),
+    makeOrder('guard'),
+  ];
+  m.placements.p2 = [
+    makeOrder('dodge'),
+    makeOrder('guard'),
+    makeOrder('guard'),
+    makeOrder('dodge'), // shackled! wait: shackle was slot 1 so slot 2 is shackled, put shackle on slot 2!
+    makeOrder('guard'),
+  ];
+  m.placements.p1[1] = makeOrder('lightning_enchant');
+  m.placements.p1[2] = makeOrder('shackle');
+  resolveSlot(m, 0);
+  assert.equal(m.players.p2.hp, 93); // 100 - (3 + 2 + 2) = 93
+  resolveSlot(m, 1); // +1 lightning enchant
+  resolveSlot(m, 2); // shackle p2 for slot 3
+  resolveSlot(m, 3); // p2 plays dodge while shackled -> NO dodge roll -> NO +2 bonus -> only 3 + 1 = 4 dmg!
+  assert.equal(m.players.p2.hp, 89); // 93 - 4 = 89
+});
+
+test('Moon v1.2 + Base v1.3: Full Moon + 1 Lightning Enchant + failed Dodge = 3*1.6 + 1 + 2 = 7.8', () => {
+  const m = createMatchState({ p1Trait: 'moon', p2Trait: 'none', rng: fixedRng([0.99]) });
+  m.round = 1;
+  m.players.p1.moon = { stacks: 0, isNight: true, phases: ['full', 'new', 'new', 'new', 'new'], nightfallCount: 0 };
+  m.players.p1.enchant = { element: 'lightning', stacks: 1 };
+  m.placements.p1 = [makeOrder('basic_slash'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  m.placements.p2 = [makeOrder('dodge'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  resolveSlot(m, 0);
+  assert.equal(m.players.p2.hp, 92.2); // 100 - (4.8 + 1 + 2 = 7.8) = 92.2
 });
 
 console.log('=== 2. 月華一 v1.1 ===');
@@ -355,13 +401,13 @@ test('Constellation Ex4: Zhuque >=30 cross-palace combo 九霄劫火 (60 dmg) re
   assert.equal(m.players.p2.hp, 26);
 });
 
-console.log('=== 5. 時序一 v1.0 ===');
+console.log('=== 5. 時序一 v1.2 ===');
 
-test('Chronos Ex1: Time Flaw + Attack Fruit (Fire 16) + 2x 1-Fire Slash repay clears 16 debt cleanly', () => {
+test('Chronos v1.2 Ex1: Time Flaw (+4) + Attack Fruit (Fire 18) + 2x 1-Fire Slash repay (0 loop=9, 1 loop=floor(9.36)=9)', () => {
   const m = createMatchState({ p1Trait: 'chronos', p2Trait: 'none' });
   m.round = 1;
   m.placements.p1 = [
-    makeOrder('time_flaw', { attackFruit: { element: 'fire', amount: 16 } }),
+    makeOrder('time_flaw', { attackFruit: { element: 'fire', amount: 18 } }),
     makeOrder('fire_enchant'),
     makeOrder('basic_slash', { repayDebt: true, targetTimeMark: 1 }),
     makeOrder('fire_enchant'),
@@ -376,28 +422,42 @@ test('Chronos Ex1: Time Flaw + Attack Fruit (Fire 16) + 2x 1-Fire Slash repay cl
   ];
   resolveSlot(m, 0);
   assert.equal(m.players.p1.hp, 97);
-  assert.equal(m.players.p2.hp, 84);
-  assert.equal(m.players.p2.chronos.soulBar, 16);
+  assert.equal(m.players.p2.hp, 82);
+  assert.equal(m.players.p2.chronos.soulBar, 18);
   assert.equal(m.players.p2.chronos.timeMarks[0].snapshot.timeFlaw, true);
+  assert.ok(m.players.p2.chronos.timeMarks[0].snapshot.label.includes('破綻+4'));
   resolveSlot(m, 1);
   resolveSlot(m, 2);
-  assert.equal(m.players.p1.chronos.debts[0].layers, 8);
-  assert.equal(m.players.p2.chronos.soulBar, 8);
+  assert.equal(m.players.p1.chronos.debts[0].layers, 9);
+  assert.equal(m.players.p2.chronos.soulBar, 9);
   assert.equal(m.players.p1.chronos.causeLoop, 1);
   resolveSlot(m, 3);
   resolveSlot(m, 4);
   assert.equal(m.players.p1.chronos.debts.length, 0);
   assert.equal(m.players.p2.chronos.soulBar, 0);
   assert.equal(m.players.p1.chronos.causeLoop, 2);
-  assert.equal(m.players.p2.hp, 84);
+  assert.equal(m.players.p2.hp, 82);
 });
 
-test('Chronos Ex4: Negative HP (-6 + 16 SoulBar), 1-HP lock, repay clears SoulBar -> instant kill', () => {
+test('Chronos v1.2: Cause Loop +4%/stack uncapped applies to normal attacks & repay snapshots after Time Flaw +4', () => {
+  const m = createMatchState({ p1Trait: 'chronos', p2Trait: 'none' });
+  m.round = 2;
+  m.players.p1.chronos.causeLoop = 5; // +20% (x1.20)
+  m.players.p2.chronos.timeFlawTurns = 2; // +4
+  m.players.p1.enchant = { element: 'fire', stacks: 1 }; // 5 fire
+  m.placements.p1 = [makeOrder('basic_slash'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  m.placements.p2 = [makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  resolveSlot(m, 0);
+  // (5 + 4) * 1.20 = 10.8
+  assert.equal(m.players.p2.hp, 89.2);
+});
+
+test('Chronos v1.2 Ex4: Negative HP (-8 + 18 SoulBar), 1-HP lock, repay clears SoulBar -> instant kill', () => {
   const m = createMatchState({ p1Trait: 'chronos', p2Trait: 'none' });
   m.round = 7;
   m.players.p2.hp = 10;
   m.placements.p1 = [
-    makeOrder('time_flaw', { attackFruit: { element: 'fire', amount: 16 } }),
+    makeOrder('time_flaw', { attackFruit: { element: 'fire', amount: 18 } }),
     makeOrder('basic_slash'), // non-repay while in debt -> 1 HP lock!
     makeOrder('fire_enchant'),
     makeOrder('basic_slash', { repayDebt: true, targetTimeMark: 1 }),
@@ -405,21 +465,20 @@ test('Chronos Ex4: Negative HP (-6 + 16 SoulBar), 1-HP lock, repay clears SoulBa
   ];
   m.placements.p2 = [
     makeOrder('guard'),
-    makeOrder('heal'), // wait: use guard so no heal
+    makeOrder('guard'),
     makeOrder('guard'),
     makeOrder('guard'),
     makeOrder('guard'),
   ];
-  m.placements.p2[1] = makeOrder('guard');
   resolveSlot(m, 0);
-  assert.equal(m.players.p2.hp, -6);
-  assert.equal(m.players.p2.chronos.soulBar, 16);
+  assert.equal(m.players.p2.hp, -8);
+  assert.equal(m.players.p2.chronos.soulBar, 18);
   assert.equal(m.winner, null); // Negative HP immunity!
   resolveSlot(m, 1);
-  assert.equal(m.players.p2.hp, -6); // unchanged because <= 1!
+  assert.equal(m.players.p2.hp, -8); // unchanged because <= 1!
   resolveSlot(m, 2);
-  resolveSlot(m, 3); // repaid 8 -> 8 left
-  assert.equal(m.players.p2.chronos.soulBar, 8);
+  resolveSlot(m, 3); // repaid 9 -> 9 left
+  assert.equal(m.players.p2.chronos.soulBar, 9);
   assert.equal(m.winner, null);
   resolveSlot(m, 4); // fire enchant
   m.round = 8;
@@ -532,6 +591,214 @@ test('VirtueSin Ex4: Demon Gate 47 Blood Pool summons 3 Demons + Bone Dragon Sel
   resolveSlot(m, 1);
   assert.equal(m.players.p1.hp, 1);
   assert.equal(m.winner, 'p1'); // P2 dropped 15 -> -5 and died!
+});
+
+console.log('=== 7. 夢貘一 v1.2 ===');
+
+test('Dream v1.2 Ex1: Sleep Enhanced Shield (35% reflect 2.45, +4 sleepiness) + Enhanced Heal double deduction + non-matching 50% min-3 no-loss', () => {
+  const m = createMatchState({ p1Trait: 'dream', p2Trait: 'none' });
+  m.round = 4;
+  m.players.p1.hp = 85;
+  m.players.p1.dream.stage = 'sleep';
+  m.players.p1.dream.sleepiness = 12;
+  m.players.p2.enchant = { element: 'fire', stacks: 2 }; // 7 fire dmg
+  m.placements.p1 = [
+    makeOrder('element_shield', { shieldElement: 'fire' }),
+    makeOrder('heal'),
+    makeOrder('element_shield', { shieldElement: 'water' }), // non-matching vs 3 phys -> heal 3 -> 82==82 no loss!
+    makeOrder('guard'),
+    makeOrder('guard'),
+  ];
+  m.placements.p2 = [
+    makeOrder('basic_slash'),
+    makeOrder('basic_slash'),
+    makeOrder('basic_slash'),
+    makeOrder('guard'),
+    makeOrder('guard'),
+  ];
+  // Slot 0: Enhanced Fire Shield blocks 7 Fire -> reflects 2.45, +3 shield +1 no-loss = 16 sleepiness
+  resolveSlot(m, 0);
+  assert.equal(m.players.p1.hp, 85);
+  assert.equal(m.players.p2.hp, 97.55); // 100 - 2.45
+  assert.equal(m.players.p1.dream.sleepiness, 16);
+
+  // Slot 1: 1-Fire Slash (5 dmg) vs Enhanced Heal (+2 heal => 82 < 85 net loss -> -1 card -1 passive = 14, P2 +1 disturb)
+  m.players.p2.enchant = { element: 'fire', stacks: 1 };
+  resolveSlot(m, 1);
+  assert.equal(m.players.p1.hp, 82);
+  assert.equal(m.players.p1.dream.sleepiness, 14);
+  assert.equal(m.players.p2.dream.disturb, 1);
+
+  // Slot 2: 3 Phys dmg vs Enhanced Water Shield -> 82-3=79, spend 1 sleepiness (13) heal max(3, 1.5)=3 -> 82>=82 no loss -> +1 sleepiness = 14, P2 disturb stays 1!
+  resolveSlot(m, 2);
+  assert.equal(m.players.p1.hp, 82);
+  assert.equal(m.players.p1.dream.sleepiness, 14);
+  assert.equal(m.players.p2.dream.disturb, 1);
+});
+
+test('Dream v1.2 Ex2: Power DreamWalk Slash -> Dream Entangle (10 dark pierces Dark Shield, keeps Fire enchant) & <4 sleepiness -> 5 Fire + Dream End (21 Dark, refunds 5 sleepiness)', () => {
+  const m = createMatchState({ p1Trait: 'dream', p2Trait: 'none' });
+  m.round = 6;
+  m.players.p1.dream.stage = 'deep_sleep';
+  m.players.p1.dream.branch = 'power';
+  m.players.p1.dream.sleepiness = 22;
+  m.players.p1.enchant = { element: 'fire', stacks: 1 };
+  m.players.p2.dream.disturb = 3;
+
+  const dwSlash1 = makeOrder('basic_slash');
+  dwSlash1.card.dreamWalk = true;
+  const dwSlash2 = makeOrder('basic_slash');
+  dwSlash2.card.dreamWalk = true;
+
+  m.placements.p1 = [dwSlash1, dwSlash2, makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  m.placements.p2 = [
+    makeOrder('element_shield', { shieldElement: 'dark' }),
+    makeOrder('guard'),
+    makeOrder('guard'),
+    makeOrder('guard'),
+    makeOrder('guard'),
+  ];
+
+  // Slot 0: 22 sleepiness -> -4 (=18), max(10, 20 - 11) = 10 Dark pierces Dark Shield, keeps Fire enchant!
+  resolveSlot(m, 0);
+  assert.equal(m.players.p1.dream.sleepiness, 18);
+  assert.equal(m.players.p1.enchant?.element, 'fire');
+  assert.equal(m.players.p1.enchant?.stacks, 1);
+  assert.equal(m.players.p1.hp, 100); // no dark shield reflect!
+  assert.equal(m.players.p2.hp, 90);
+
+  // Slot 1: Drop sleepiness to 2 -> <4 plays normal Fire Slash (5 Fire) + converts 2 sleepiness to 2 remnant -> 《夢醒時分》 15 + 2*3 = 21 Dark -> refunds 5 sleepiness, 0 drowsy!
+  m.players.p1.dream.sleepiness = 2;
+  resolveSlot(m, 1);
+  assert.equal(m.players.p2.hp, 64); // 90 - 5 - 21 = 64
+  assert.equal(m.players.p2.dream.disturb, 0);
+  assert.equal(m.players.p1.dream.stage, 'awake');
+  assert.equal(m.players.p1.dream.sleepiness, 5);
+  assert.equal(m.players.p1.dream.remnant, 0);
+  assert.equal(m.players.p1.dream.drowsyTurns, 0);
+});
+
+test('Dream v1.2 Ex3: Wish Shop (Nuke+Radiation ignoring Poison Shield, Daze, Slot-5 Wake 22.5) & 0-Sleepiness Round-End Penalty + Hide', () => {
+  const m = createMatchState({ p1Trait: 'dream', p2Trait: 'none', rng: fixedRng([0.99]) });
+  startNewRound(m);
+  m.players.p1.dream.stage = 'deep_sleep';
+  m.players.p1.dream.branch = 'wish';
+  m.players.p1.dream.sleepiness = 22;
+  m.players.p2.dream.disturb = 4;
+
+  const bNuke1 = buyDreamShopCard(m, 'p1', 'dream_nuke');
+  const bNuke2 = buyDreamShopCard(m, 'p1', 'dream_nuke');
+  const bSleep = buyDreamShopCard(m, 'p1', 'dream_sleep');
+  const bWake = buyDreamShopCard(m, 'p1', 'dream_wake');
+  assert.equal(bNuke1.ok && bNuke2.ok && bSleep.ok && bWake.ok, true);
+  assert.equal(m.players.p1.dream.sleepiness, 3);
+
+  // Verify dream_wake is rejected on Slot 1..4
+  const badRes = submitPlacement(m, 'p1', [
+    { card: bWake.card },
+    makeOrder('guard'),
+    makeOrder('guard'),
+    makeOrder('guard'),
+    makeOrder('guard'),
+  ]);
+  assert.equal(badRes.valid, false);
+
+  m.placements.p1 = [
+    { card: bSleep.card },
+    { card: bNuke1.card },
+    { card: bNuke2.card },
+    makeOrder('guard'),
+    { card: bWake.card },
+  ];
+  m.placements.p2 = [
+    makeOrder('guard'),
+    makeOrder('guard'),
+    makeOrder('element_shield', { shieldElement: 'poison' }), // Poison shield does NOT block Radiation!
+    makeOrder('purify'), // Purify does NOT remove Radiation!
+    makeOrder('element_shield', { shieldElement: 'dark' }), // Wake ignores Dark Shield!
+  ];
+  m.phase = 'resolving';
+  resolveAllRemainingSlots(m);
+  // P2 dmg breakdown:
+  // Slot 0: daze applied (4 turns)
+  // Slot 1: Nuke1 10 Fire + rad1(5)
+  // Slot 2: rad1 ticks 3 Poison (ignores Poison Shield) + Nuke2 10 Fire + rad2(5)
+  // Slot 3: rad1+rad2 tick 6 Poison (Purify doesn't remove!)
+  // Slot 4: rad1+rad2 tick 6 Poison + Wake 10 + 2*4 + 1.5*3 = 22.5 Dark (ignores Dark Shield)
+  // Total dmg = 10 + 3 + 10 + 6 + 6 + 22.5 = 57.5 -> P2 HP = 42.5
+  assert.equal(m.players.p2.hp, 42.5);
+  assert.equal(m.players.p1.dream.stage, 'awake');
+  assert.equal(m.players.p1.dream.drowsyTurns, 0);
+
+  // Contrast case: spend to 0 sleepiness with dream_hide (Slot 0) -> non-chosen Slot 1 takes 0, chosen Slot 0 takes x2.5, round-end penalty triggers!
+  const m2 = createMatchState({ p1Trait: 'dream', p2Trait: 'none', rng: fixedRng([0.99]) });
+  startNewRound(m2);
+  m2.players.p1.dream.stage = 'deep_sleep';
+  m2.players.p1.dream.branch = 'wish';
+  m2.players.p1.dream.sleepiness = 22;
+  m2.players.p2.dream.disturb = 4;
+  assert.equal(buyDreamShopCard(m2, 'p1', 'dream_hide', 0).ok, true); // -8 -> 14
+  const n1 = buyDreamShopCard(m2, 'p1', 'dream_nuke'); // -6 -> 8
+  const h1 = buyDreamShopCard(m2, 'p1', 'dream_big_heal'); // -4 -> 4
+  const h2 = buyDreamShopCard(m2, 'p1', 'dream_big_heal'); // -4 -> 0
+  assert.equal(m2.players.p1.dream.sleepiness, 0);
+  m2.players.p1.dream.shopHand = []; // all 3 placed
+  m2.placements.p1 = [makeOrder('guard'), { card: h1.card }, { card: h2.card }, { card: n1.card }, makeOrder('guard')];
+  m2.placements.p2 = [makeOrder('basic_slash'), makeOrder('basic_slash'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  m2.players.p2.enchant = { element: 'fire', stacks: 1 }; // Slot 0: 5 Fire -> chosen hideSlot 0 -> 5 * 2.5 = 12.5!
+  m2.phase = 'resolving';
+  resolveSlot(m2, 0);
+  // Note: >5 dmg while sleepiness <= 2 in wish normally exits! Wait: test hideSlot non-chosen (Slot 1) with non-lethal first:
+  // Let's check exact Ex3 contrast without >5 hit on hideSlot:
+  const m3 = createMatchState({ p1Trait: 'dream', p2Trait: 'none', rng: fixedRng([0.99]) });
+  startNewRound(m3);
+  m3.players.p1.dream.stage = 'deep_sleep';
+  m3.players.p1.dream.branch = 'wish';
+  m3.players.p1.dream.sleepiness = 22;
+  m3.players.p2.dream.disturb = 4;
+  assert.equal(buyDreamShopCard(m3, 'p1', 'dream_hide', 4).ok, true); // hide on Slot 4
+  const sn = buyDreamShopCard(m3, 'p1', 'dream_nuke');
+  const sh1 = buyDreamShopCard(m3, 'p1', 'dream_big_heal');
+  const sh2 = buyDreamShopCard(m3, 'p1', 'dream_big_heal');
+  assert.equal(m3.players.p1.dream.sleepiness, 0);
+  m3.players.p1.dream.shopHand = [];
+  m3.placements.p1 = [{ card: sh1.card }, { card: sh2.card }, { card: sn.card }, makeOrder('guard'), makeOrder('guard')];
+  m3.placements.p2 = [makeOrder('basic_slash'), makeOrder('basic_slash'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  m3.phase = 'resolving';
+  resolveAllRemainingSlots(m3);
+  assert.equal(m3.players.p1.hp, 100); // Slots 0 & 1 hid -> 0 dmg!
+  assert.equal(m3.players.p1.dream.stage, 'awake'); // 0-sleepiness round-end forced exit!
+  assert.equal(m3.players.p2.dream.disturb, 0); // Cleared without Wake Up Anger!
+  assert.equal(m3.players.p1.dream.drowsyTurns, 3); // Full 3-action drowsy!
+});
+
+test('Dream v1.2 Ex4: Chaos 30% Time Desync keeps Chronos attackFruit on Slot 1, triggers pre-Slot-1 Wake Up Anger (24 Dark) & 1 drowsy', () => {
+  // rng 0.05 < 0.30 guarantees Time Desync triggers
+  const m = createMatchState({ p1Trait: 'dream', p2Trait: 'chronos', rng: fixedRng([0.05, 0.5, 0.2, 0.7, 0.1, 0.9]) });
+  startNewRound(m);
+  m.players.p1.dream.stage = 'deep_sleep';
+  m.players.p1.dream.branch = 'chaos';
+  m.players.p1.dream.sleepiness = 4;
+  m.players.p1.dream.remnant = 0;
+  m.players.p2.dream.disturb = 5;
+
+  const p1Slots = m.players.p1.hand.slice(0, 5).map((card) => ({ card }));
+  const p2Slots = m.players.p2.hand.slice(0, 5).map((card, i) =>
+    i === 0 ? { card, attackFruit: { element: 'fire', amount: 10 } } : { card }
+  );
+  submitPlacement(m, 'p1', p1Slots);
+  submitPlacement(m, 'p2', p2Slots);
+
+  // Chronos attackFruit MUST stay on Slot 0!
+  assert.equal(m.placements.p2[0].attackFruit?.amount, 10);
+  // Time Desync (8 Dark) + Wake Up Anger (10 + 2*(5+2) = 24 Dark) = 32 Dark -> P2 HP = 68!
+  assert.equal(m.players.p2.hp, 68);
+  assert.equal(m.players.p2.dream.disturb, 0);
+  assert.equal(m.players.p1.maxHp, 100); // NO MaxHP penalty!
+  assert.equal(m.players.p1.dream.stage, 'awake');
+  assert.equal(m.players.p1.dream.sleepiness, 0);
+  assert.equal(m.players.p1.dream.remnant, 0);
+  assert.equal(m.players.p1.dream.drowsyTurns, 1); // 3 - 2 remnant = 1!
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

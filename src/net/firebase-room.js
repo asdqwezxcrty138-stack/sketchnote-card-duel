@@ -4,6 +4,7 @@
 import { PRESET_DECKS, TRAITS, validateDeckCounts } from '../data/cards.js';
 import { createMatchState } from '../engine/state.js';
 import {
+  buyDreamShopCard,
   declareNextJudgement,
   resolveAllRemainingSlots,
   startNewRound,
@@ -433,6 +434,17 @@ export class FirebaseRoomClient {
         await this.hostBroadcastSfx('victory');
         await this.hostSyncToFirebase(res.logs[0]?.text || '魔界之門已展開！');
       }
+      return;
+    }
+
+    if (type === 'dream_buy_card') {
+      const res = buyDreamShopCard(match, pid, msg.cardId, msg.hideSlot);
+      if (!res.ok) {
+        await this.hostSendToastTo(pid, res.error || '商店購買失敗');
+        return;
+      }
+      await this.hostBroadcastSfx('cardPlace');
+      await this.hostSyncToFirebase(res.message);
       return;
     }
 

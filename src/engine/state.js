@@ -45,6 +45,7 @@ export function buildDeckFromCounts(traitId, counts, rng = Math.random) {
         mansionMark: null, // 星宿一: mansion id
         vsMark: null, // 善惡一: 'justice' | 'slaughter'
         causeMark: null, // 時序一: 'attack' | 'defense'
+        dreamWalk: false, // 夢貘一 【力大無窮】: 【夢遊】
       });
     }
   }
@@ -80,13 +81,20 @@ export function buildDeckFromCounts(traitId, counts, rng = Math.random) {
 export function createPlayerState(id, name, traitId, deckCounts = null, isAI = false, rng = Math.random) {
   const trait = TRAITS[traitId] || TRAITS.none;
   const startHp = trait.startHp;
-  const deck = buildDeckFromCounts(trait.id, deckCounts, rng);
+  const rawCounts = deckCounts || PRESET_DECKS[trait.id] || PRESET_DECKS.none;
+  const deckList = {};
+  for (const [cardId, cnt] of Object.entries(rawCounts)) {
+    const n = Math.max(0, Math.floor(Number(cnt) || 0));
+    if (n > 0 && CARDS[cardId]) deckList[cardId] = n;
+  }
+  const deck = buildDeckFromCounts(trait.id, deckList, rng);
 
   const player = {
     id,
     name,
     isAI,
     trait: trait.id,
+    deckList, // Static initial 60-card configuration ONLY (publicly inspectable via 「查看牌組」)
     hp: startHp,
     baseMaxHp: startHp,
     maxHp: startHp,
@@ -165,10 +173,39 @@ export function createPlayerState(id, name, traitId, deckCounts = null, isAI = f
       boneDragonLockRound: null, // if set to round number, HP locked >= 1 until end of that round
       demonGateOpened: false,
     },
+    // 夢貘一 state
+    dream: {
+      stage: 'awake', // 'awake' | 'sleep' | 'deep_sleep'
+      branch: null, // 'power' | 'wish' | 'chaos' | null
+      sleepiness: 0, // 【睡意】
+      remnant: 0, // 【殘夢】
+      drowsyTurns: 0, // 【睡意朦朧】 (active in awake)
+      nextEnemyAtkMinus2: false, // 強化屬性盾空盾：敵下次攻擊牌 -2
+      shopHand: [], // temporary derived cards bought in 《夢裡什麼都有商店》
+      shopBoughtCounts: {}, // { [cardId]: number } this round
+      hideSlot: null, // 0..4 secret slot chosen by 《你猜我在哪》
+      // Debuffs received BY this player from opposing 夢貘一:
+      disturb: 0, // 【擾夢】
+      radiations: [], // [{ id, remainingTurns }] independent 5-action stacks
+      dazeTurns: 0, // 【迷離】 4-action 45% nullify non-derived hand cards
+    },
   };
 
   syncMaxHp(player);
   return player;
+}
+
+export function setDreamWalkOnAllAttackCards(player, enabled) {
+  const lists = [player.deck, player.hand, player.discard, player.dream?.shopHand || []];
+  for (const list of lists) {
+    for (const c of list) {
+      if (!enabled) {
+        c.dreamWalk = false;
+      } else if (CARDS[c.cardId]?.category === 'attack') {
+        c.dreamWalk = true;
+      }
+    }
+  }
 }
 
 export function getDynamicMaxHpBonus(player) {

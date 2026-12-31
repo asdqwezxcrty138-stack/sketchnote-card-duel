@@ -9,6 +9,7 @@ import { WebSocketServer } from 'ws';
 import { CARDS, PRESET_DECKS, TRAITS, validateDeckCounts } from './src/data/cards.js';
 import { createMatchState } from './src/engine/state.js';
 import {
+  buyDreamShopCard,
   declareNextJudgement,
   resolveAllRemainingSlots,
   startNewRound,
@@ -443,6 +444,17 @@ export function createGameServer(opts = {}) {
           broadcastSfx(room, 'victory');
           broadcastRoom(room, { serverNotice: res.logs[0]?.text || '魔界之門已展開！' });
         }
+        return;
+      }
+
+      if (type === 'dream_buy_card') {
+        const res = buyDreamShopCard(match, pid, msg.cardId, msg.hideSlot);
+        if (!res.ok) {
+          sendJson(ws, { type: 'toast', message: res.error || '商店購買失敗' });
+          return;
+        }
+        broadcastSfx(room, 'cardPlace');
+        broadcastRoom(room, { serverNotice: res.message });
         return;
       }
 

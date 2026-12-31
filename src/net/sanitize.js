@@ -3,19 +3,31 @@
 export function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
   // Defense-in-depth: during Phase 2 placement, NEVER let opponent see a shrunk 5-card hand
   let visibleHand = player.hand;
+  let visibleShopHand = player.dream?.shopHand || [];
   if (!isSelf && viewerMatch.phase === 'placement') {
     const locked = viewerMatch.placements?.[player.id];
     if (Array.isArray(locked) && locked.length > 0) {
       const byUid = new Map(player.hand.map((c) => [c.uid, c]));
+      const shopByUid = new Map(visibleShopHand.map((c) => [c.uid, c]));
       let restoredAny = false;
+      let restoredShopAny = false;
       for (const o of locked) {
-        if (o?.card && !o.card.cardId.startsWith('judge_') && !byUid.has(o.card.uid)) {
+        if (!o?.card) continue;
+        if (o.card.cardId.startsWith('dream_')) {
+          if (!shopByUid.has(o.card.uid)) {
+            shopByUid.set(o.card.uid, o.card);
+            restoredShopAny = true;
+          }
+        } else if (!o.card.cardId.startsWith('judge_') && !byUid.has(o.card.uid)) {
           byUid.set(o.card.uid, o.card);
           restoredAny = true;
         }
       }
       if (restoredAny) {
         visibleHand = Array.from(byUid.values()).sort((a, b) => a.uid.localeCompare(b.uid));
+      }
+      if (restoredShopAny) {
+        visibleShopHand = Array.from(shopByUid.values()).sort((a, b) => a.uid.localeCompare(b.uid));
       }
     }
   }
@@ -25,10 +37,11 @@ export function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     name: player.name,
     isAI: false,
     trait: player.trait,
+    deckList: player.deckList || {}, // Complete initial 60-card config ONLY (never remaining undrawn cards!)
     hp: player.hp,
     baseMaxHp: player.baseMaxHp,
     maxHp: player.maxHp,
-    deck: new Array(player.deck.length).fill(null), // hide deck draw order
+    deck: new Array(player.deck.length).fill(null), // STRICTLY hide remaining undrawn deck cards & order
     hand: visibleHand, // 10-card hand is ALWAYS OPEN/PUBLIC per rules (never leaked by placement)
     discard: player.discard,
     enchant: player.enchant,
@@ -40,6 +53,23 @@ export function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     constellation: player.constellation,
     chronos: player.chronos,
     virtueSin: player.virtueSin,
+    dream: player.dream
+      ? {
+          stage: player.dream.stage,
+          branch: player.dream.branch,
+          sleepiness: player.dream.sleepiness,
+          remnant: player.dream.remnant,
+          drowsyTurns: player.dream.drowsyTurns,
+          nextEnemyAtkMinus2: player.dream.nextEnemyAtkMinus2,
+          shopHand: visibleShopHand, // Purchased shop card types are PUBLIC per v1.2 rules
+          shopBoughtCounts: player.dream.shopBoughtCounts || {},
+          hideSlot: isSelf ? player.dream.hideSlot : null, // STRICTLY hidden from opponent!
+          hideActive: player.dream.hideSlot !== null,
+          disturb: player.dream.disturb,
+          radiations: player.dream.radiations || [],
+          dazeTurns: player.dream.dazeTurns || 0,
+        }
+      : null,
     judgement: {
       prestige: player.judgement.prestige,
       authority: player.judgement.authority,
@@ -107,6 +137,7 @@ export function sanitizeClientSlotOrders(match, pid, rawSlots) {
   const validCards = new Map();
   for (const c of p.hand) validCards.set(c.uid, c);
   for (const c of p.judgement.derivedHand) validCards.set(c.uid, c);
+  for (const c of p.dream?.shopHand || []) validCards.set(c.uid, c);
 
   const clean = [];
   for (let i = 0; i < 5; i++) {

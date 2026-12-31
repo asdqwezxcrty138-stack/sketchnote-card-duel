@@ -1,5 +1,5 @@
 // Complete card, element, trait, constellation, combo, and preset deck definitions
-// Strictly aligned with Base Rules v1.2 and all 5 Trait Rulebooks (月華一 v1.1, 審判一 v1.1, 星宿一 v1.1, 時序一 v1.0, 善惡一 v1.1)
+// Strictly aligned with Base Rules v1.3 and all 6 Trait Rulebooks (月華一 / 審判一 / 星宿一 / 時序一 / 善惡一 / 夢貘一 v1.2)
 
 export const ELEMENTS = {
   physical: { id: 'physical', name: '物理', short: '物', color: '#4A4A52', bg: '#EBEBF0' },
@@ -11,21 +11,22 @@ export const ELEMENTS = {
   wind: { id: 'wind', name: '風屬性', short: '風', color: '#2E8B78', bg: '#E5F6F2' },
   ice: { id: 'ice', name: '冰屬性', short: '冰', color: '#3A7CA5', bg: '#E6F4FA' },
   light: { id: 'light', name: '光屬性', short: '光', color: '#B07D00', bg: '#FFF8DC' },
+  poison: { id: 'poison', name: '毒屬性', short: '毒', color: '#4E7A3B', bg: '#EBF5E6' },
   neutral: { id: 'neutral', name: '無屬性', short: '無', color: '#6E6E78', bg: '#F0F0F4' },
 };
 
-export const SHIELD_ELEMENTS = ['fire', 'water', 'lightning', 'dark', 'wood', 'wind', 'ice'];
-export const CHRONOS_ATTACK_ELEMENTS = ['physical', 'fire', 'water', 'lightning', 'dark', 'wood', 'wind', 'ice'];
+export const SHIELD_ELEMENTS = ['fire', 'water', 'lightning', 'dark', 'wood', 'wind', 'ice', 'poison'];
+export const CHRONOS_ATTACK_ELEMENTS = ['physical', 'fire', 'water', 'lightning', 'dark', 'wood', 'wind', 'ice', 'poison'];
 
 export const TRAITS = {
   none: {
     id: 'none',
     name: '純基礎模式',
     short: '基礎',
-    category: '標準規則 v1.2',
+    category: '標準規則 v1.3',
     startHp: 100,
     exclusiveCards: [],
-    summary: '僅使用 11 張基礎卡牌，體驗最純粹的明牌心理博弈、附魔轉換與攻防克制。',
+    summary: '僅使用 11 張基礎卡牌，體驗最純粹的明牌心理博弈、附魔轉換（含雷劍抓閃避 +2）與攻防克制。',
     badgeIcon: 'cards',
     accent: '#FFCD28',
   },
@@ -33,7 +34,7 @@ export const TRAITS = {
     id: 'moon',
     name: '月華一',
     short: '月華',
-    category: '攻擊強化 v1.1',
+    category: '攻擊強化 v1.2',
     startHp: 100,
     exclusiveCards: ['nightfall', 'moon_enhance', 'eclipse_codex'],
     summary: '圍繞【白晝／夜幕】與新月／弦月／滿月三種月相累積【月】，透過強化暗傷、升格無效化與滿月破盾終結對局。',
@@ -44,7 +45,7 @@ export const TRAITS = {
     id: 'judgement',
     name: '審判一',
     short: '審判',
-    category: '生存強化 v1.1',
+    category: '生存強化 v1.2',
     startHp: 100,
     exclusiveCards: ['discern', 'divine_smite'],
     summary: '提前一輪展開審判領域與隱藏主題（禁止攻擊／禁止治療），以「有罪／無罪／不予評價」累積【威望／權威】壓制對手。',
@@ -55,7 +56,7 @@ export const TRAITS = {
     id: 'constellation',
     name: '星宿一',
     short: '星宿',
-    category: '特殊強化 v1.1',
+    category: '特殊強化 v1.2',
     startHp: 100,
     exclusiveCards: [],
     summary: '開局隨機為 56 張牌附加二十八星宿印記，動態切入青龍／玄武／白虎／朱雀四宮，升級《天靈》或發動跨宮合擊。',
@@ -66,10 +67,10 @@ export const TRAITS = {
     id: 'chronos',
     name: '時序一',
     short: '時序',
-    category: '特殊強化 v1.0',
+    category: '特殊強化 v1.2',
     startHp: 100,
     exclusiveCards: ['time_flaw'],
-    summary: '零隨機精算借貸流！每輪免費附掛《攻擊．果》與《防禦．果》透支未來，鎖定【時間標記】快照並以【因】牌分期還債。',
+    summary: '零隨機精算借貸流！附掛《攻擊．果／防禦．果》透支未來，搭配《時隙破綻》+4 易傷與【因果閉環】每層 +4% 終傷精準還債。',
     badgeIcon: 'hourglass',
     accent: '#FFCD28',
   },
@@ -77,11 +78,22 @@ export const TRAITS = {
     id: 'virtue_sin',
     name: '善惡一',
     short: '善惡',
-    category: '特殊強化 v1.1',
+    category: '特殊強化 v1.2',
     startHp: 105,
     exclusiveCards: [],
     summary: '開局 105 血，全牌庫貼上【正義／殺戮】標記：走善線晉升【聖人→天界之主】轉化《無敵》，或走惡線【惡魔→魔界之主】召喚魔物軍團。',
     badgeIcon: 'halohands',
+    accent: '#FFCD28',
+  },
+  dream: {
+    id: 'dream',
+    name: '夢貘一',
+    short: '夢貘',
+    category: '生存強化 v1.2',
+    startHp: 100,
+    exclusiveCards: [],
+    summary: '無損蓄眠（8 睡意進睡眠、22 睡意進深度休眠），強化《屬性盾》與《治療》，隨機觸發【力大無窮／心想事成／邏輯崩壞】三大美夢！',
+    badgeIcon: 'dream',
     accent: '#FFCD28',
   },
 };
@@ -128,8 +140,8 @@ export const CARDS = {
     isBase: true,
     maxCopies: 15,
     icon: 'lightning',
-    shortDesc: '下次劍招轉雷傷，每層 +1 雷傷',
-    detail: '使下一次《基礎劍招》轉為雷屬性，每層額外 +1 雷傷。',
+    shortDesc: '下次劍招轉雷傷，每層 +1 雷傷（敵閃避失敗額外 +2）',
+    detail: '使下一次《基礎劍招》轉為雷屬性，每層額外 +1 雷傷；若敵方當格打出《閃避》並判定失敗，本次攻擊額外造成固定 +2 點雷傷（不隨層數疊加，不吃月相倍率）。',
   },
   guard: {
     id: 'guard',
@@ -300,8 +312,8 @@ export const CARDS = {
     isBase: false,
     maxCopies: 6,
     icon: 'time_flaw',
-    shortDesc: '敵方受攻擊固定 +3 傷（持續至下格果牌結束）',
-    detail: '對敵方附加不可疊加【時隙破綻】（可被同格淨化抵抗），持續至下格果牌結束；受攻擊傷害（含還債快照）固定 +3（計於百分比之前）。',
+    shortDesc: '敵方受攻擊固定 +4 傷（持續至下格果牌結束）',
+    detail: '對敵方附加不可疊加【時隙破綻】（可被同格淨化抵抗），持續至下格果牌結束；受攻擊傷害（含還債快照）固定 +4（計於【因果閉環】與敵方百分比之前）。',
   },
 
   // === 善惡一 Derived Card ===
@@ -315,7 +327,67 @@ export const CARDS = {
     shortDesc: '功德≤10免物傷；≥11耗10功德全免敵手牌傷害（抗破甲/無效化）',
     detail: '由【天界之主】轉化《防禦》而成。功德≤10 免 100% 物傷；功德≥11 強制耗 10 功德全免敵方手牌與審判衍生傷害，免疫破甲與滿月無效化。',
   },
+
+  // === 夢貘一 《夢裡什麼都有商店》 Derived Cards ===
+  dream_hide: {
+    id: 'dream_hide',
+    name: '你猜我在哪',
+    category: 'utility',
+    trait: 'dream',
+    isDerived: true,
+    icon: 'dream_hide',
+    shortDesc: '8 睡意／0 行動：秘密選 1 格躲藏（未選格本體傷歸 0、選定格 ×2.5）',
+    detail: '【商店限購 1 次／購後即時生效】秘密選定本輪第 1～5 格之一躲藏：未選定格受敵方本體傷歸 0；選定格受敵方本體傷 ×2.5（不受該行動效果影響之攻擊維持 1 倍）。持續至輪末。',
+  },
+  dream_wake: {
+    id: 'dream_wake',
+    name: '夢，該醒了',
+    category: 'attack',
+    trait: 'dream',
+    isDerived: true,
+    icon: 'dream_wake',
+    shortDesc: '限第 5 格：10+2×擾夢+1.5×睡意 暗傷（無視防閃盾），安全退眠',
+    detail: '【商店限購 1 次／限配置第 5 格】造成 10 ＋ 2×敵【擾夢】 ＋ 1.5×我方剩餘【睡意】暗屬性傷害（不受敵方該行動效果影響），清空擾夢與睡意並退出【深度休眠】（不陷入【睡意朦朧】）。',
+  },
+  dream_big_heal: {
+    id: 'dream_big_heal',
+    name: '大回血之術',
+    category: 'heal',
+    trait: 'dream',
+    isDerived: true,
+    icon: 'dream_big_heal',
+    shortDesc: '穩定回復 15 點血量（不受被打減半限制）',
+    detail: '【商店可重複購／1 行動】為自身穩定回復 15 點生命（不超過最大血量上限，不受基礎《治療》被打減半規則限制）。',
+  },
+  dream_nuke: {
+    id: 'dream_nuke',
+    name: '送你一顆核彈',
+    category: 'attack',
+    trait: 'dream',
+    isDerived: true,
+    icon: 'dream_nuke',
+    shortDesc: '10 火傷＋附加 5 行動【輻射】（每格跳 3 不可淨化不吃盾毒傷）',
+    detail: '【商店可重複購／1 行動】對敵造成 10 點火傷，並附加 1 層獨立計時 5 行動的【輻射】：敵每行動開始受 3 點毒傷（非本體傷、不可淨化、毒屬性盾無法阻擋）。',
+  },
+  dream_sleep: {
+    id: 'dream_sleep',
+    name: '你，去睡覺',
+    category: 'control',
+    trait: 'dream',
+    isDerived: true,
+    icon: 'dream_sleep',
+    shortDesc: '附加 4 行動【迷離】（敵一般手牌 45% 無效化；同格淨化可擋）',
+    detail: '【商店可重複購／1 行動】為敵附加持續 4 行動的【迷離】（敵同格《淨化》可免疫）：期間敵方打出非特性衍生之一般手牌有 45% 固定機率無效化。',
+  },
 };
+
+export const DREAM_SHOP_ITEMS = [
+  { cardId: 'dream_hide', price: 8, maxPerRound: 1, refund50: 0, slot5Only: false, instant: true },
+  { cardId: 'dream_nuke', price: 6, maxPerRound: 99, refund50: 3, slot5Only: false, instant: false },
+  { cardId: 'dream_sleep', price: 5, maxPerRound: 99, refund50: 3, slot5Only: false, instant: false },
+  { cardId: 'dream_big_heal', price: 4, maxPerRound: 99, refund50: 2, slot5Only: false, instant: false },
+  { cardId: 'dream_wake', price: 2, maxPerRound: 1, refund50: 1, slot5Only: true, instant: false },
+];
 
 export const PALACES = {
   qinglong: {
@@ -650,6 +722,19 @@ export const PRESET_DECKS = {
     armor_break: 1,
     shackle: 1,
     purify: 1,
+  },
+  dream: {
+    basic_slash: 15,
+    fire_enchant: 0,
+    water_enchant: 0,
+    lightning_enchant: 0,
+    guard: 10,
+    dodge: 8,
+    element_shield: 12,
+    heal: 15,
+    armor_break: 0,
+    shackle: 0,
+    purify: 0,
   },
 };
 

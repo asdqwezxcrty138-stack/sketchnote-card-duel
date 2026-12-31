@@ -129,6 +129,40 @@ export function getIconSvg(name, size = 28) {
       <path d="M20 6 L32 11 V21 C32 28.5 26.5 32.5 20 35 C13.5 32.5 8 28.5 8 21 V11 L20 6 Z" fill="#FFCD28" stroke="#1E1E22" stroke-width="2.2" stroke-linejoin="round"/>
       <path d="M20 12 L22.2 17.8 L28 20 L22.2 22.2 L20 28 L17.8 22.2 L12 20 L17.8 17.8 Z" fill="#FBFAF6" stroke="#1E1E22" stroke-width="1.7" stroke-linejoin="round"/>
     </svg>`,
+    dream: `<svg ${s}>
+      <path d="M10 26 C7 26 6 22 8.5 20 C8 15.5 12 12 16.8 13 C19.2 9.5 25.5 9.8 27.5 14 C31.5 14.5 33.5 18 32 21.8 C33.5 24.8 31 27.5 27.5 27.5 H11.5 C10.8 27.5 10.3 26.8 10 26 Z" fill="#EFEBF7" stroke="#1E1E22" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M14 21 C15.2 22.5 17 22.5 18.2 21 M22 21 C23.2 22.5 25 22.5 26.2 21" stroke="#1E1E22" stroke-width="1.9" stroke-linecap="round"/>
+      <path d="M26 7 H31 L26 12 H31" stroke="#FFCD28" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M26 7 H31 L26 12 H31" stroke="#1E1E22" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
+    dream_hide: `<svg ${s}>
+      <rect x="8" y="13" width="24" height="19" rx="4" fill="#EFEBF7" stroke="#1E1E22" stroke-width="2.1"/>
+      <path d="M8 20 H32" stroke="#1E1E22" stroke-width="1.8" stroke-dasharray="3 2"/>
+      <circle cx="15.5" cy="17" r="2.2" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.5"/>
+      <circle cx="24.5" cy="17" r="2.2" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.5"/>
+      <text x="17" y="30" font-size="11" font-weight="700" fill="#1E1E22">?</text>
+    </svg>`,
+    dream_wake: `<svg ${s}>
+      <circle cx="20" cy="21" r="10.5" fill="#FFCD28" stroke="#1E1E22" stroke-width="2.1"/>
+      <path d="M20 6 V9 M9 10 L11.5 12.5 M31 10 L28.5 12.5" stroke="#1E1E22" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M13 21 C15.5 17 24.5 17 27 21 C24.5 25 15.5 25 13 21 Z" fill="#FBFAF6" stroke="#1E1E22" stroke-width="1.8"/>
+      <circle cx="20" cy="21" r="2.4" fill="#C84B31"/>
+    </svg>`,
+    dream_big_heal: `<svg ${s}>
+      <path d="M20 33.5 C11.5 27 7.5 22 7.5 16 C7.5 11.5 11 8.5 15 8.5 C17.5 8.5 19.2 10 20 11.8 C20.8 10 22.5 8.5 25 8.5 C29 8.5 32.5 11.5 32.5 16 C32.5 22 28.5 27 20 33.5 Z" fill="#FFCD28" fill-opacity="0.65" stroke="#1E1E22" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M20 14 V25 M14.5 19.5 H25.5" stroke="#3B7A57" stroke-width="3.2" stroke-linecap="round"/>
+    </svg>`,
+    dream_nuke: `<svg ${s}>
+      <path d="M10 18 C10 11 14.5 7 20 7 C25.5 7 30 11 30 18 C30 21 26.5 22 23.5 22 H16.5 C13.5 22 10 21 10 18 Z" fill="#FCEAE6" stroke="#1E1E22" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M16.5 22 L15 32 H25 L23.5 22" fill="#EBF5E6" stroke="#1E1E22" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M10 32 H30" stroke="#1E1E22" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="20" cy="14" r="3" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.5"/>
+    </svg>`,
+    dream_sleep: `<svg ${s}>
+      <circle cx="20" cy="20" r="12" fill="#EFEBF7" stroke="#1E1E22" stroke-width="2.1"/>
+      <path d="M20 20 C20 16.5 24 16.5 24 20 C24 24.5 16 25 15 20 C14 14 23 12 26.5 16" stroke="#5A467A" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+      <path d="M27 7 H33 L27 13 H33" stroke="#1E1E22" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
     cards: `<svg ${s}>
       <rect x="8" y="10" width="15" height="21" rx="2.5" transform="rotate(-8 8 10)" fill="#D6D6DC" stroke="#1E1E22" stroke-width="2"/>
       <rect x="16" y="9" width="15" height="21" rx="2.5" transform="rotate(6 16 9)" fill="#FFCD28" stroke="#1E1E22" stroke-width="2"/>

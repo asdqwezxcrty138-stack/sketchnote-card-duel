@@ -1,5 +1,5 @@
 import { CARDS, MANSION_BY_ID, PALACES } from '../data/cards.js';
-import { triggerDemonGateAction } from '../engine/game.js';
+import { buyDreamShopCard, triggerDemonGateAction } from '../engine/game.js';
 
 export function aiDeclareNextJudgement(match, pid) {
   const rng = match.rng || Math.random;
@@ -49,8 +49,39 @@ export function aiBuildPlacement(match, pid) {
     triggerDemonGateAction(match, pid);
   }
 
+  // 夢貘一 【心想事成】: purchase tactical shop cards before building placement (local AI/sandbox only)
+  if (
+    match.mode !== 'remote' &&
+    p.trait === 'dream' &&
+    p.dream.stage === 'deep_sleep' &&
+    p.dream.branch === 'wish'
+  ) {
+    let boughtNow = p.dream.shopHand.length;
+    if (p.hp <= 60 && p.dream.sleepiness >= 4 && boughtNow < 3) {
+      if (buyDreamShopCard(match, pid, 'dream_big_heal').ok) boughtNow++;
+    }
+    if (p.dream.sleepiness >= 6 && boughtNow < 3) {
+      if (buyDreamShopCard(match, pid, 'dream_nuke').ok) boughtNow++;
+    }
+    if (p.dream.sleepiness >= 5 && boughtNow < 3 && rng() < 0.65) {
+      if (buyDreamShopCard(match, pid, 'dream_sleep').ok) boughtNow++;
+    }
+    if (p.dream.sleepiness >= 6 && boughtNow < 4 && rng() < 0.5) {
+      if (buyDreamShopCard(match, pid, 'dream_nuke').ok) boughtNow++;
+    }
+    // Buy 《夢，該醒了》 if low sleepiness (avoid 0-sleepiness penalty!) or enemy is in lethal range
+    const wakeDmg = 10 + 2 * enemy.dream.disturb + 1.5 * Math.max(0, p.dream.sleepiness - 2);
+    if (
+      p.dream.sleepiness >= 2 &&
+      !(p.dream.shopBoughtCounts?.dream_wake) &&
+      (p.dream.sleepiness <= 5 || enemy.hp <= wakeDmg + 8)
+    ) {
+      buyDreamShopCard(match, pid, 'dream_wake');
+    }
+  }
+
   const judgeSlot = p.trait === 'judgement' ? p.judgement.currentSlot : null;
-  const pool = [...p.hand];
+  const pool = [...p.hand, ...(p.dream?.shopHand || [])];
 
   // Score each card in hand so AI picks the best 4 or 5 cards
   const targetPalace = (() => {
@@ -88,6 +119,23 @@ export function aiBuildPlacement(match, pid) {
     if (id === 'time_flaw') score += 5.0;
     if (id === 'armor_break' || id === 'shackle') score += 2.2;
     if (id === 'purify') score += enemy.hand.some((c) => ['armor_break', 'shackle', 'time_flaw'].includes(c.cardId)) ? 3.0 : 0.8;
+
+    // 夢貘一 priorities
+    if (id === 'dream_wake') score += 14.0;
+    if (id === 'dream_nuke') score += 11.5;
+    if (id === 'dream_sleep') score += 9.5;
+    if (id === 'dream_big_heal') score += p.hp < p.maxHp - 10 ? 11.0 : 4.5;
+    if (p.trait === 'dream') {
+      if (p.dream.stage === 'awake') {
+        if (id === 'guard' || id === 'dodge' || id === 'element_shield') score += 2.2;
+        if (id === 'heal') score += 2.0;
+      } else if (p.dream.stage === 'sleep') {
+        if (id === 'element_shield' || id === 'heal') score += 4.5;
+      } else if (p.dream.stage === 'deep_sleep') {
+        if (p.dream.branch === 'power' && card.dreamWalk && id === 'basic_slash') score += 8.5;
+        if (id === 'element_shield' || id === 'heal') score += 2.8;
+      }
+    }
 
     // 月華一 priorities
     if (p.trait === 'moon') {
@@ -132,11 +180,28 @@ export function aiBuildPlacement(match, pid) {
 
   scored.sort((a, b) => b.score - a.score);
   const needCount = judgeSlot !== null ? 4 : 5;
-  const chosen = scored.slice(0, needCount).map((s) => s.card);
+  // Ensure at most 1 dream_wake (Slot 5 only) is picked
+  const chosen = [];
+  let pickedDreamWake = false;
+  for (const s of scored) {
+    if (chosen.length >= needCount) break;
+    if (s.card.cardId === 'dream_wake') {
+      if (pickedDreamWake || judgeSlot === 4) continue;
+      pickedDreamWake = true;
+    }
+    chosen.push(s.card);
+  }
 
   // Order chosen cards tactically into open slots
-  const openSlotIndices = [0, 1, 2, 3, 4].filter((i) => i !== judgeSlot);
   const slots = new Array(5).fill(null);
+
+  // Place 《夢，該醒了》 strictly in Slot 5 (index 4)
+  const dreamWakeIdx = chosen.findIndex((c) => c.cardId === 'dream_wake');
+  if (dreamWakeIdx !== -1) {
+    slots[4] = { card: chosen.splice(dreamWakeIdx, 1)[0] };
+  }
+
+  const openSlotIndices = [0, 1, 2, 3, 4].filter((i) => i !== judgeSlot && !slots[i]);
 
   // Place Judgement card on judgeSlot first
   if (judgeSlot !== null && p.judgement.derivedHand.length === 3) {

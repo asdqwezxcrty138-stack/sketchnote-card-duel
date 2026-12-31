@@ -1,7 +1,7 @@
 (() => {
 // ===== src/data/cards.js =====
 // Complete card, element, trait, constellation, combo, and preset deck definitions
-// Strictly aligned with Base Rules v1.2 and all 5 Trait Rulebooks (月華一 v1.1, 審判一 v1.1, 星宿一 v1.1, 時序一 v1.0, 善惡一 v1.1)
+// Strictly aligned with Base Rules v1.3 and all 6 Trait Rulebooks (月華一 / 審判一 / 星宿一 / 時序一 / 善惡一 / 夢貘一 v1.2)
 const ELEMENTS = {
   physical: { id: 'physical', name: '物理', short: '物', color: '#4A4A52', bg: '#EBEBF0' },
   fire: { id: 'fire', name: '火屬性', short: '火', color: '#C84B31', bg: '#FCEAE6' },
@@ -12,19 +12,20 @@ const ELEMENTS = {
   wind: { id: 'wind', name: '風屬性', short: '風', color: '#2E8B78', bg: '#E5F6F2' },
   ice: { id: 'ice', name: '冰屬性', short: '冰', color: '#3A7CA5', bg: '#E6F4FA' },
   light: { id: 'light', name: '光屬性', short: '光', color: '#B07D00', bg: '#FFF8DC' },
+  poison: { id: 'poison', name: '毒屬性', short: '毒', color: '#4E7A3B', bg: '#EBF5E6' },
   neutral: { id: 'neutral', name: '無屬性', short: '無', color: '#6E6E78', bg: '#F0F0F4' },
 };
-const SHIELD_ELEMENTS = ['fire', 'water', 'lightning', 'dark', 'wood', 'wind', 'ice'];
-const CHRONOS_ATTACK_ELEMENTS = ['physical', 'fire', 'water', 'lightning', 'dark', 'wood', 'wind', 'ice'];
+const SHIELD_ELEMENTS = ['fire', 'water', 'lightning', 'dark', 'wood', 'wind', 'ice', 'poison'];
+const CHRONOS_ATTACK_ELEMENTS = ['physical', 'fire', 'water', 'lightning', 'dark', 'wood', 'wind', 'ice', 'poison'];
 const TRAITS = {
   none: {
     id: 'none',
     name: '純基礎模式',
     short: '基礎',
-    category: '標準規則 v1.2',
+    category: '標準規則 v1.3',
     startHp: 100,
     exclusiveCards: [],
-    summary: '僅使用 11 張基礎卡牌，體驗最純粹的明牌心理博弈、附魔轉換與攻防克制。',
+    summary: '僅使用 11 張基礎卡牌，體驗最純粹的明牌心理博弈、附魔轉換（含雷劍抓閃避 +2）與攻防克制。',
     badgeIcon: 'cards',
     accent: '#FFCD28',
   },
@@ -32,7 +33,7 @@ const TRAITS = {
     id: 'moon',
     name: '月華一',
     short: '月華',
-    category: '攻擊強化 v1.1',
+    category: '攻擊強化 v1.2',
     startHp: 100,
     exclusiveCards: ['nightfall', 'moon_enhance', 'eclipse_codex'],
     summary: '圍繞【白晝／夜幕】與新月／弦月／滿月三種月相累積【月】，透過強化暗傷、升格無效化與滿月破盾終結對局。',
@@ -43,7 +44,7 @@ const TRAITS = {
     id: 'judgement',
     name: '審判一',
     short: '審判',
-    category: '生存強化 v1.1',
+    category: '生存強化 v1.2',
     startHp: 100,
     exclusiveCards: ['discern', 'divine_smite'],
     summary: '提前一輪展開審判領域與隱藏主題（禁止攻擊／禁止治療），以「有罪／無罪／不予評價」累積【威望／權威】壓制對手。',
@@ -54,7 +55,7 @@ const TRAITS = {
     id: 'constellation',
     name: '星宿一',
     short: '星宿',
-    category: '特殊強化 v1.1',
+    category: '特殊強化 v1.2',
     startHp: 100,
     exclusiveCards: [],
     summary: '開局隨機為 56 張牌附加二十八星宿印記，動態切入青龍／玄武／白虎／朱雀四宮，升級《天靈》或發動跨宮合擊。',
@@ -65,10 +66,10 @@ const TRAITS = {
     id: 'chronos',
     name: '時序一',
     short: '時序',
-    category: '特殊強化 v1.0',
+    category: '特殊強化 v1.2',
     startHp: 100,
     exclusiveCards: ['time_flaw'],
-    summary: '零隨機精算借貸流！每輪免費附掛《攻擊．果》與《防禦．果》透支未來，鎖定【時間標記】快照並以【因】牌分期還債。',
+    summary: '零隨機精算借貸流！附掛《攻擊．果／防禦．果》透支未來，搭配《時隙破綻》+4 易傷與【因果閉環】每層 +4% 終傷精準還債。',
     badgeIcon: 'hourglass',
     accent: '#FFCD28',
   },
@@ -76,11 +77,22 @@ const TRAITS = {
     id: 'virtue_sin',
     name: '善惡一',
     short: '善惡',
-    category: '特殊強化 v1.1',
+    category: '特殊強化 v1.2',
     startHp: 105,
     exclusiveCards: [],
     summary: '開局 105 血，全牌庫貼上【正義／殺戮】標記：走善線晉升【聖人→天界之主】轉化《無敵》，或走惡線【惡魔→魔界之主】召喚魔物軍團。',
     badgeIcon: 'halohands',
+    accent: '#FFCD28',
+  },
+  dream: {
+    id: 'dream',
+    name: '夢貘一',
+    short: '夢貘',
+    category: '生存強化 v1.2',
+    startHp: 100,
+    exclusiveCards: [],
+    summary: '無損蓄眠（8 睡意進睡眠、22 睡意進深度休眠），強化《屬性盾》與《治療》，隨機觸發【力大無窮／心想事成／邏輯崩壞】三大美夢！',
+    badgeIcon: 'dream',
     accent: '#FFCD28',
   },
 };
@@ -126,8 +138,8 @@ const CARDS = {
     isBase: true,
     maxCopies: 15,
     icon: 'lightning',
-    shortDesc: '下次劍招轉雷傷，每層 +1 雷傷',
-    detail: '使下一次《基礎劍招》轉為雷屬性，每層額外 +1 雷傷。',
+    shortDesc: '下次劍招轉雷傷，每層 +1 雷傷（敵閃避失敗額外 +2）',
+    detail: '使下一次《基礎劍招》轉為雷屬性，每層額外 +1 雷傷；若敵方當格打出《閃避》並判定失敗，本次攻擊額外造成固定 +2 點雷傷（不隨層數疊加，不吃月相倍率）。',
   },
   guard: {
     id: 'guard',
@@ -298,8 +310,8 @@ const CARDS = {
     isBase: false,
     maxCopies: 6,
     icon: 'time_flaw',
-    shortDesc: '敵方受攻擊固定 +3 傷（持續至下格果牌結束）',
-    detail: '對敵方附加不可疊加【時隙破綻】（可被同格淨化抵抗），持續至下格果牌結束；受攻擊傷害（含還債快照）固定 +3（計於百分比之前）。',
+    shortDesc: '敵方受攻擊固定 +4 傷（持續至下格果牌結束）',
+    detail: '對敵方附加不可疊加【時隙破綻】（可被同格淨化抵抗），持續至下格果牌結束；受攻擊傷害（含還債快照）固定 +4（計於【因果閉環】與敵方百分比之前）。',
   },
 
   // === 善惡一 Derived Card ===
@@ -313,7 +325,66 @@ const CARDS = {
     shortDesc: '功德≤10免物傷；≥11耗10功德全免敵手牌傷害（抗破甲/無效化）',
     detail: '由【天界之主】轉化《防禦》而成。功德≤10 免 100% 物傷；功德≥11 強制耗 10 功德全免敵方手牌與審判衍生傷害，免疫破甲與滿月無效化。',
   },
+
+  // === 夢貘一 《夢裡什麼都有商店》 Derived Cards ===
+  dream_hide: {
+    id: 'dream_hide',
+    name: '你猜我在哪',
+    category: 'utility',
+    trait: 'dream',
+    isDerived: true,
+    icon: 'dream_hide',
+    shortDesc: '8 睡意／0 行動：秘密選 1 格躲藏（未選格本體傷歸 0、選定格 ×2.5）',
+    detail: '【商店限購 1 次／購後即時生效】秘密選定本輪第 1～5 格之一躲藏：未選定格受敵方本體傷歸 0；選定格受敵方本體傷 ×2.5（不受該行動效果影響之攻擊維持 1 倍）。持續至輪末。',
+  },
+  dream_wake: {
+    id: 'dream_wake',
+    name: '夢，該醒了',
+    category: 'attack',
+    trait: 'dream',
+    isDerived: true,
+    icon: 'dream_wake',
+    shortDesc: '限第 5 格：10+2×擾夢+1.5×睡意 暗傷（無視防閃盾），安全退眠',
+    detail: '【商店限購 1 次／限配置第 5 格】造成 10 ＋ 2×敵【擾夢】 ＋ 1.5×我方剩餘【睡意】暗屬性傷害（不受敵方該行動效果影響），清空擾夢與睡意並退出【深度休眠】（不陷入【睡意朦朧】）。',
+  },
+  dream_big_heal: {
+    id: 'dream_big_heal',
+    name: '大回血之術',
+    category: 'heal',
+    trait: 'dream',
+    isDerived: true,
+    icon: 'dream_big_heal',
+    shortDesc: '穩定回復 15 點血量（不受被打減半限制）',
+    detail: '【商店可重複購／1 行動】為自身穩定回復 15 點生命（不超過最大血量上限，不受基礎《治療》被打減半規則限制）。',
+  },
+  dream_nuke: {
+    id: 'dream_nuke',
+    name: '送你一顆核彈',
+    category: 'attack',
+    trait: 'dream',
+    isDerived: true,
+    icon: 'dream_nuke',
+    shortDesc: '10 火傷＋附加 5 行動【輻射】（每格跳 3 不可淨化不吃盾毒傷）',
+    detail: '【商店可重複購／1 行動】對敵造成 10 點火傷，並附加 1 層獨立計時 5 行動的【輻射】：敵每行動開始受 3 點毒傷（非本體傷、不可淨化、毒屬性盾無法阻擋）。',
+  },
+  dream_sleep: {
+    id: 'dream_sleep',
+    name: '你，去睡覺',
+    category: 'control',
+    trait: 'dream',
+    isDerived: true,
+    icon: 'dream_sleep',
+    shortDesc: '附加 4 行動【迷離】（敵一般手牌 45% 無效化；同格淨化可擋）',
+    detail: '【商店可重複購／1 行動】為敵附加持續 4 行動的【迷離】（敵同格《淨化》可免疫）：期間敵方打出非特性衍生之一般手牌有 45% 固定機率無效化。',
+  },
 };
+const DREAM_SHOP_ITEMS = [
+  { cardId: 'dream_hide', price: 8, maxPerRound: 1, refund50: 0, slot5Only: false, instant: true },
+  { cardId: 'dream_nuke', price: 6, maxPerRound: 99, refund50: 3, slot5Only: false, instant: false },
+  { cardId: 'dream_sleep', price: 5, maxPerRound: 99, refund50: 3, slot5Only: false, instant: false },
+  { cardId: 'dream_big_heal', price: 4, maxPerRound: 99, refund50: 2, slot5Only: false, instant: false },
+  { cardId: 'dream_wake', price: 2, maxPerRound: 1, refund50: 1, slot5Only: true, instant: false },
+];
 const PALACES = {
   qinglong: {
     id: 'qinglong',
@@ -644,6 +715,19 @@ const PRESET_DECKS = {
     shackle: 1,
     purify: 1,
   },
+  dream: {
+    basic_slash: 15,
+    fire_enchant: 0,
+    water_enchant: 0,
+    lightning_enchant: 0,
+    guard: 10,
+    dodge: 8,
+    element_shield: 12,
+    heal: 15,
+    armor_break: 0,
+    shackle: 0,
+    purify: 0,
+  },
 };
 function validateDeckCounts(traitId, counts) {
   const trait = TRAITS[traitId] || TRAITS.none;
@@ -708,6 +792,7 @@ function buildDeckFromCounts(traitId, counts, rng = Math.random) {
         mansionMark: null, // 星宿一: mansion id
         vsMark: null, // 善惡一: 'justice' | 'slaughter'
         causeMark: null, // 時序一: 'attack' | 'defense'
+        dreamWalk: false, // 夢貘一 【力大無窮】: 【夢遊】
       });
     }
   }
@@ -742,13 +827,20 @@ function buildDeckFromCounts(traitId, counts, rng = Math.random) {
 function createPlayerState(id, name, traitId, deckCounts = null, isAI = false, rng = Math.random) {
   const trait = TRAITS[traitId] || TRAITS.none;
   const startHp = trait.startHp;
-  const deck = buildDeckFromCounts(trait.id, deckCounts, rng);
+  const rawCounts = deckCounts || PRESET_DECKS[trait.id] || PRESET_DECKS.none;
+  const deckList = {};
+  for (const [cardId, cnt] of Object.entries(rawCounts)) {
+    const n = Math.max(0, Math.floor(Number(cnt) || 0));
+    if (n > 0 && CARDS[cardId]) deckList[cardId] = n;
+  }
+  const deck = buildDeckFromCounts(trait.id, deckList, rng);
 
   const player = {
     id,
     name,
     isAI,
     trait: trait.id,
+    deckList, // Static initial 60-card configuration ONLY (publicly inspectable via 「查看牌組」)
     hp: startHp,
     baseMaxHp: startHp,
     maxHp: startHp,
@@ -827,10 +919,38 @@ function createPlayerState(id, name, traitId, deckCounts = null, isAI = false, r
       boneDragonLockRound: null, // if set to round number, HP locked >= 1 until end of that round
       demonGateOpened: false,
     },
+    // 夢貘一 state
+    dream: {
+      stage: 'awake', // 'awake' | 'sleep' | 'deep_sleep'
+      branch: null, // 'power' | 'wish' | 'chaos' | null
+      sleepiness: 0, // 【睡意】
+      remnant: 0, // 【殘夢】
+      drowsyTurns: 0, // 【睡意朦朧】 (active in awake)
+      nextEnemyAtkMinus2: false, // 強化屬性盾空盾：敵下次攻擊牌 -2
+      shopHand: [], // temporary derived cards bought in 《夢裡什麼都有商店》
+      shopBoughtCounts: {}, // { [cardId]: number } this round
+      hideSlot: null, // 0..4 secret slot chosen by 《你猜我在哪》
+      // Debuffs received BY this player from opposing 夢貘一:
+      disturb: 0, // 【擾夢】
+      radiations: [], // [{ id, remainingTurns }] independent 5-action stacks
+      dazeTurns: 0, // 【迷離】 4-action 45% nullify non-derived hand cards
+    },
   };
 
   syncMaxHp(player);
   return player;
+}
+function setDreamWalkOnAllAttackCards(player, enabled) {
+  const lists = [player.deck, player.hand, player.discard, player.dream?.shopHand || []];
+  for (const list of lists) {
+    for (const c of list) {
+      if (!enabled) {
+        c.dreamWalk = false;
+      } else if (CARDS[c.cardId]?.category === 'attack') {
+        c.dreamWalk = true;
+      }
+    }
+  }
 }
 function getDynamicMaxHpBonus(player) {
   let bonus = 0;
@@ -1045,7 +1165,7 @@ function captureTimeMarkSnapshot(enemy) {
 
 function buildSnapshotLabel(enemy) {
   const tags = [];
-  if (enemy.chronos.timeFlawTurns > 0) tags.push('破綻+3');
+  if (enemy.chronos.timeFlawTurns > 0) tags.push('破綻+4');
   if (enemy.virtueSin.karmaFire > 0) tags.push(`業火+${enemy.virtueSin.karmaFire}%`);
   const jm = getJudgementTakenMult(enemy);
   if (Math.abs(jm - 1) > 1e-4) tags.push(`審判×${(jm * 100).toFixed(0)}%`);
@@ -1058,7 +1178,11 @@ function buildSnapshotLabel(enemy) {
 }
 function computeDamageAgainstSnapshot(baseDmg, element, snapshot, attacker) {
   let dmg = baseDmg;
-  if (snapshot.timeFlaw) dmg += 3;
+  if (snapshot.timeFlaw) dmg += 4;
+  // 時序一 v1.2 【因果閉環】: +4% per stack (uncapped), after +4 and before enemy % DR
+  if (attacker.trait === 'chronos' && attacker.chronos.causeLoop > 0) {
+    dmg = cleanNum(dmg * (1 + 0.04 * attacker.chronos.causeLoop));
+  }
   // Attacker 超渡
   if (attacker.virtueSin.salvation > 0) {
     dmg *= Math.max(0, 1 - 0.02 * attacker.virtueSin.salvation);
@@ -1547,6 +1671,14 @@ function computeEffectiveDodgeRate(defender, attacker, opts = {}) {
   ) {
     rate = Math.min(1, rate + 0.05);
   }
+  // 夢貘一 【睡意朦朧】 (+20% additive, cap 100%, only in awake)
+  if (
+    defender.trait === 'dream' &&
+    defender.dream.stage === 'awake' &&
+    defender.dream.drowsyTurns > 0
+  ) {
+    rate = Math.min(1, rate + 0.2);
+  }
   // 善惡一 【祭品】 (-4% per 5 stacks, additive)
   if (defender.virtueSin.offering >= 5) {
     const penalty = Math.floor(defender.virtueSin.offering / 5) * 0.04;
@@ -1561,6 +1693,143 @@ function computeEffectiveDodgeRate(defender, attacker, opts = {}) {
     }
   }
   return cleanNum(Math.max(0, Math.min(1, rate)));
+}
+
+// Helper: 夢貘一 exit finishers (《起床氣》 & 《夢醒時分》) and 【邏輯崩壞】 pre-Slot-1 Time Desync
+const DREAM_BRANCH_NAMES = {
+  power: '力大無窮',
+  wish: '心想事成',
+  chaos: '邏輯崩壞',
+};
+function castDreamWakeUpAnger(player, enemy, match, logs) {
+  player.dream.stage = 'awake';
+  player.dream.branch = null;
+  player.dream.sleepiness = 0;
+  setDreamWalkOnAllAttackCards(player, false);
+
+  const dist = enemy.dream.disturb;
+  enemy.dream.disturb = 0;
+  const dmg = cleanNum(10 + 2 * dist);
+  const usedRem = player.dream.remnant;
+  player.dream.remnant = 0;
+  const drowsy = Math.max(0, 3 - usedRem);
+  player.dream.drowsyTurns = drowsy;
+
+  logs.push({
+    kind: 'dream',
+    text: `${player.name} 退眠發動《起床氣》！清空 ${enemy.name} ${dist} 層【擾夢】造成 ${fmtNum(dmg)} 暗傷（無視當格防閃盾）${
+      usedRem > 0 ? `，以 ${usedRem} 殘夢折抵【睡意朦朧】至 ${drowsy} 行動` : `，陷入 ${drowsy} 行動【睡意朦朧】`
+    }`,
+  });
+  dealPassiveDamage(player, enemy, dmg, 'dark', {
+    round: match.round,
+    rng: match.rng,
+    logs,
+    label: `${player.name}《起床氣》`,
+  });
+}
+function castDreamEndFinisher(player, enemy, match, logs) {
+  player.dream.stage = 'awake';
+  player.dream.branch = null;
+  player.dream.sleepiness = 0;
+  setDreamWalkOnAllAttackCards(player, false);
+
+  const dist = enemy.dream.disturb;
+  enemy.dream.disturb = 0;
+  const dmg = cleanNum(15 + 2 * dist);
+  const hadRem = player.dream.remnant;
+  player.dream.remnant = 0;
+  if (hadRem >= 2) {
+    player.dream.sleepiness = 5;
+  }
+
+  logs.push({
+    kind: 'dream',
+    text: `${player.name} 發動《夢醒時分》！清空 ${enemy.name} ${dist} 層【擾夢】造成 ${fmtNum(dmg)} 暗傷（無視當格防閃盾）${
+      hadRem >= 2 ? '，觸發 ≥2【殘夢】退場返還 5 層【睡意】（無睡意朦朧）' : '（不陷入睡意朦朧）'
+    }`,
+  });
+  dealPassiveDamage(player, enemy, dmg, 'dark', {
+    round: match.round,
+    rng: match.rng,
+    logs,
+    label: `${player.name}《夢醒時分》`,
+  });
+}
+
+function shuffleRegularSlotsKeepingJudgementAndFruits(slotOrders, rng) {
+  // Keep judgement slot cards and dream_wake (Slot-5 derived) fixed, and keep Chronos attackFruit / defenseFruit fixed at original slot index
+  const fixedFruits = slotOrders.map((o) => ({
+    attackFruit: o.attackFruit || null,
+    defenseFruit: o.defenseFruit || null,
+  }));
+  const movableIndices = [];
+  for (let i = 0; i < 5; i++) {
+    const cid = slotOrders[i]?.card?.cardId;
+    const isFixedCard = CARDS[cid]?.category === 'judgement' || cid === 'dream_wake';
+    if (!isFixedCard) movableIndices.push(i);
+  }
+  const availableTargets = [...movableIndices];
+  const nextOrders = slotOrders.map((o) => ({ ...o }));
+  for (const srcIdx of movableIndices) {
+    const pickPos = Math.floor(rng() * availableTargets.length);
+    const dstIdx = availableTargets.splice(pickPos, 1)[0];
+    const src = slotOrders[srcIdx];
+    nextOrders[dstIdx] = {
+      ...src,
+      attackFruit: fixedFruits[dstIdx].attackFruit,
+      defenseFruit: fixedFruits[dstIdx].defenseFruit,
+    };
+  }
+  return nextOrders;
+}
+function triggerChaosTimeDesyncIfNeeded(match) {
+  if (!match || match.phase === 'finished') return;
+  const rng = match.rng;
+  const logs = match.roundStartLogs || (match.roundStartLogs = []);
+
+  for (const pid of ['p1', 'p2']) {
+    if (match.phase === 'finished') break;
+    const p = match.players[pid];
+    const opp = match.players[pid === 'p1' ? 'p2' : 'p1'];
+    if (p.trait !== 'dream' || p.dream.stage !== 'deep_sleep' || p.dream.branch !== 'chaos') continue;
+    if (rng() >= 0.3) continue;
+
+    // Shuffle both players' regular hand cards while preserving judgement slots and Chronos fruits
+    match.placements.p1 = shuffleRegularSlotsKeepingJudgementAndFruits(match.placements.p1, rng);
+    match.placements.p2 = shuffleRegularSlotsKeepingJudgementAndFruits(match.placements.p2, rng);
+
+    p.dream.remnant += 2;
+    opp.dream.disturb += 2;
+    logs.push({
+      kind: 'dream',
+      text: `${p.name}【邏輯崩壞】觸發 30% 時間錯配！雙方一般手牌隨機重排（審判格與時序果牌留原格），${p.name} +2【殘夢】、${opp.name} +2【擾夢】並受 8 點暗傷！`,
+    });
+    dealPassiveDamage(p, opp, 8, 'dark', {
+      round: match.round,
+      rng,
+      logs,
+      label: `${p.name}【時間錯配】`,
+    });
+
+    if (p.dream.sleepiness > 5) {
+      p.dream.sleepiness -= 5;
+      logs.push({
+        kind: 'dream',
+        text: `${p.name} 支付 5 層【睡意】（剩 ${p.dream.sleepiness} 層）`,
+      });
+    } else {
+      const had = p.dream.sleepiness;
+      p.dream.sleepiness = 0;
+      logs.push({
+        kind: 'dream',
+        text: `${p.name}【睡意】${had < 5 ? `僅剩 ${had} 層不足扣除` : '耗盡歸零'}（不扣血上限），於第 1 行動開始前退出【深度休眠】並發動《起床氣》！`,
+      });
+      castDreamWakeUpAnger(p, opp, match, logs);
+    }
+
+    resolveRevivesAndDeath(match, logs);
+  }
 }
 
 // Resolve a single slot (0..4) simultaneously for p1 and p2
@@ -1617,6 +1886,9 @@ function resolveSlot(match, slotIdx) {
       defenseFruit: null, // { mode: 'physical'|element, blockedDmg: 0 }
       // Results tracking
       directDmgTaken: 0,
+      directEnemyCardDmgTaken: 0, // 夢貘一: ONLY enemy card damage (excludes summons, demons, radiation, reflect)
+      nonMatchingShieldDirectDmg: 0, // 夢貘一: non-matching direct enemy card dmg when holding element_shield
+      shieldBlockedMatching: false,
       reflectDmgTaken: 0,
       totalDmgTaken: 0,
       dealtAttackDmg: 0,
@@ -1627,7 +1899,62 @@ function resolveSlot(match, slotIdx) {
       healCancelledByJudgement: false,
       attackCancelledByJudgement: false,
       moonPhaseAtStart: p.trait === 'moon' ? p.moon.phases[slotIdx] : 'day',
+      // 夢貘一 per-slot tracking
+      dreamWasEnhancedAtStart:
+        p.trait === 'dream' && (p.dream.stage === 'sleep' || p.dream.stage === 'deep_sleep'),
+      dreamChaosSlotHeal: 0,
+      dreamChaosOnlyOneSleepinessAtStart: false,
+      dreamChaosUsedDrThisSlot: false,
+      dreamScheduledDreamWakeEnd: false,
+      dreamUsedDreamWakeCard: false,
+      dreamEnhancedShieldBonus: false,
+      dreamEnhancedHealBonus: false,
+      dreamEnhancedHealPenalty: false,
     };
+  }
+
+  // =========================================================================
+  // STEP 0 (Dream Step 1): 【輻射】 Start-of-Slot Poison DoT & 【邏輯崩壞】 Slot-Start Heal
+  // =========================================================================
+  let anyRadiationTick = false;
+  for (const pid of ['p1', 'p2']) {
+    const p = players[pid];
+    const opp = players[oppOf[pid]];
+    if (p.dream.radiations.length > 0) {
+      anyRadiationTick = true;
+      const stacks = p.dream.radiations.length;
+      const rawPoison = 3 * stacks;
+      for (const r of p.dream.radiations) r.remainingTurns -= 1;
+      p.dream.radiations = p.dream.radiations.filter((r) => r.remainingTurns > 0);
+      const mult = getPassiveDefensePercentMult(p, 'poison', true);
+      const dealt = applyHpDamage(p, opp, cleanNum(rawPoison * mult), { round: match.round, logs });
+      ctx[pid].totalDmgTaken = cleanNum(ctx[pid].totalDmgTaken + dealt);
+      logs.push({
+        kind: 'dream',
+        text: `${p.name}【輻射】（${stacks} 層）行動開始跳毒，承受 ${fmtNum(dealt)} 點不可淨化／不吃盾毒傷（剩 ${p.dream.radiations.length} 層）`,
+      });
+    }
+  }
+  if (anyRadiationTick && resolveRevivesAndDeath(match, logs)) {
+    report.hpAfter = { p1: p1.hp, p2: p2.hp };
+    return report;
+  }
+
+  for (const pid of ['p1', 'p2']) {
+    const p = players[pid];
+    if (p.trait === 'dream' && p.dream.stage === 'deep_sleep' && p.dream.branch === 'chaos') {
+      if (p.dream.sleepiness === 1) {
+        ctx[pid].dreamChaosOnlyOneSleepinessAtStart = true;
+      }
+      if (p.dream.sleepiness >= 1) {
+        p.dream.sleepiness -= 1;
+        ctx[pid].dreamChaosSlotHeal = 2.5;
+        logs.push({
+          kind: 'dream',
+          text: `${p.name}【邏輯崩壞】消耗 1【睡意】（剩 ${p.dream.sleepiness}），排定本格回復 2.5 血`,
+        });
+      }
+    }
   }
 
   // Track existing timers BEFORE this slot creates new ones (for 時序一 Step 6)
@@ -1644,19 +1971,23 @@ function resolveSlot(match, slotIdx) {
     },
   };
 
-  // Record existing armorBreak / shackle / beimingShield / shadowSplit before new ones are applied
+  // Record existing armorBreak / shackle / beimingShield / shadowSplit / daze / drowsy before new ones are applied
   const hadControl = {
     p1: {
       armorBreak: p1.armorBreakTurns > 0,
       shackle: p1.shackleTurns > 0,
       beiming: p1.constellation.beimingShieldTurns > 0,
       shadowSplit: p1.virtueSin.shadowSplitTurns > 0,
+      daze: p1.dream.dazeTurns > 0,
+      drowsy: p1.trait === 'dream' && p1.dream.stage === 'awake' && p1.dream.drowsyTurns > 0,
     },
     p2: {
       armorBreak: p2.armorBreakTurns > 0,
       shackle: p2.shackleTurns > 0,
       beiming: p2.constellation.beimingShieldTurns > 0,
       shadowSplit: p2.virtueSin.shadowSplitTurns > 0,
+      daze: p2.dream.dazeTurns > 0,
+      drowsy: p2.trait === 'dream' && p2.dream.stage === 'awake' && p2.dream.drowsyTurns > 0,
     },
   };
 
@@ -1711,6 +2042,20 @@ function resolveSlot(match, slotIdx) {
           text: `${p.name} 本格行動《${CARDS[c.cardId].name}》遭到${src === 'ice' ? '冰屬性凍結' : '滿月《月相強化》'}無效化！`,
         });
       }
+    }
+  }
+
+  // 1b-2. 夢貘一 【迷離】 45% nullify non-derived regular hand cards
+  for (const pid of ['p1', 'p2']) {
+    const c = ctx[pid];
+    const p = c.player;
+    if (c.nullified || !hadControl[pid].daze) continue;
+    if (!CARDS[c.cardId]?.isDerived && rng() < 0.45) {
+      c.nullified = true;
+      logs.push({
+        kind: 'dream',
+        text: `${p.name} 處於【迷離】狀態（45% 觸發），一般手牌《${CARDS[c.cardId].name}》無效化！`,
+      });
     }
   }
 
@@ -1930,17 +2275,57 @@ function resolveSlot(match, slotIdx) {
     }
 
     // Active Heal detection (for 審判一 禁止治療)
-    if (c.cardId === 'heal' || c.cardId === 'discern') {
+    if (c.cardId === 'heal' || c.cardId === 'discern' || c.cardId === 'dream_big_heal') {
       if (p.hp < p.maxHp) c.didActiveHeal = true;
     }
 
     // Attacks
     if (c.cardId === 'basic_slash') {
+      // 夢貘一 【力大無窮】 【夢遊】《基礎劍招》 check
+      if (
+        p.trait === 'dream' &&
+        p.dream.stage === 'deep_sleep' &&
+        p.dream.branch === 'power' &&
+        c.card.dreamWalk
+      ) {
+        if (p.dream.sleepiness >= 4) {
+          const pre = p.dream.sleepiness;
+          p.dream.sleepiness -= 4;
+          c.card.dreamWalk = false;
+          const raw = Math.max(10, 20 - Math.floor(pre / 2));
+          c.didActiveAttack = true;
+          c.attack = {
+            rawBase: raw,
+            element: 'dark',
+            undodgeable: false,
+            ignoreDarkShield: true,
+            isHandCard: true,
+            source: 'dream_entangle',
+          };
+          logs.push({
+            kind: 'dream',
+            text: `${p.name}【力大無窮】耗 4【睡意】（消耗前 ${pre} 層，保留附魔），【夢遊】劍招轉為《夢影交纏》（${raw} 暗傷，無視暗盾）！`,
+          });
+          continue;
+        } else {
+          const rem = p.dream.sleepiness;
+          p.dream.sleepiness = 0;
+          p.dream.remnant += rem;
+          c.card.dreamWalk = false;
+          c.dreamScheduledDreamWakeEnd = true;
+          logs.push({
+            kind: 'dream',
+            text: `${p.name}【力大無窮】【睡意】不足 4 層（${rem} 層轉為【殘夢】），正常打出《基礎劍招》並預約格末發動《夢醒時分》！`,
+          });
+        }
+      }
+
       c.didActiveAttack = true;
       let elem = 'physical';
       let baseFixed = 3;
       let enchantExtra = 0;
       let waterHeal = 0;
+      let isLightningEnchant = false;
 
       // 白虎宮: 基礎劍招固定基礎 +1
       if (p.trait === 'constellation' && p.constellation.palace === 'baihu') {
@@ -1957,6 +2342,7 @@ function resolveSlot(match, slotIdx) {
           if (p.hp < p.maxHp) c.didActiveHeal = true;
         } else if (elem === 'lightning') {
           enchantExtra = st;
+          isLightningEnchant = true;
         }
         p.enchant = null;
       }
@@ -2033,7 +2419,40 @@ function resolveSlot(match, slotIdx) {
         waterHeal,
         didCrit,
         tianqingK: c.tianqingK || 0,
+        isLightningEnchant,
       };
+    } else if (c.cardId === 'dream_nuke') {
+      c.didActiveAttack = true;
+      c.attack = {
+        rawBase: 10,
+        element: 'fire',
+        undodgeable: false,
+        ignoreDarkShield: false,
+        isHandCard: true,
+        source: 'dream_nuke',
+      };
+    } else if (c.cardId === 'dream_wake') {
+      c.didActiveAttack = true;
+      c.dreamUsedDreamWakeCard = true;
+      const dist = c.enemy.dream.disturb;
+      const slp = p.dream.sleepiness;
+      c.enemy.dream.disturb = 0;
+      p.dream.sleepiness = 0;
+      const raw = cleanNum(10 + 2 * dist + 1.5 * slp);
+      c.attack = {
+        rawBase: raw,
+        element: 'dark',
+        undodgeable: true,
+        ignoreDarkShield: true,
+        ignoreAllActiveDefenses: true,
+        ignoreJudgementCancel: true,
+        isHandCard: true,
+        source: 'dream_wake',
+      };
+      logs.push({
+        kind: 'dream',
+        text: `${p.name} 施放《夢，該醒了》！消耗敵方 ${dist} 擾夢與自身 ${slp} 睡意，造成 ${fmtNum(raw)} 點無視防閃盾暗傷！`,
+      });
     } else if (c.cardId === 'divine_smite') {
       c.didActiveAttack = true;
       c.attack = {
@@ -2132,9 +2551,13 @@ function resolveSlot(match, slotIdx) {
         } else {
           addPrestige(p, 1, logs);
           if (violated) {
-            ec.attackCancelledByJudgement = true;
-            ec.attack = null;
-            logs.push({ kind: 'judgement', text: `${enemy.name} 本格攻擊遭到審判無效化！` });
+            if (ec.attack?.ignoreJudgementCancel) {
+              logs.push({ kind: 'dream', text: `${enemy.name}《${CARDS[ec.cardId].name}》不受敵方該行動效果影響，無視審判攻擊無效化！` });
+            } else {
+              ec.attackCancelledByJudgement = true;
+              ec.attack = null;
+              logs.push({ kind: 'judgement', text: `${enemy.name} 本格攻擊遭到審判無效化！` });
+            }
           }
           const rawSanction = cleanNum(
             (4 + 3 * p.judgement.prestige) * (p.judgement.authority ? 1.2 : 1.0)
@@ -2222,26 +2645,53 @@ function resolveSlot(match, slotIdx) {
       pendingWaterHeals.push({ pid, amount: atk.waterHeal });
     }
 
-    // Step 4a: Attacker-side pre-defense modifiers
-    let preDefDmg = atk.rawBase;
-    // 時序一 【時隙破綻】 +3 flat before %
-    if (def.chronos.timeFlawTurns > 0) {
-      preDefDmg = cleanNum(preDefDmg + 3);
+    // Step 4a: Attacker-side pre-defense modifiers (helper allows re-evaluating with Base v1.3 Lightning +2 on failed dodge)
+    let consumedEmptyShieldMinus2 = false;
+    if (def.dream.nextEnemyAtkMinus2 && atk.isHandCard) {
+      def.dream.nextEnemyAtkMinus2 = false;
+      consumedEmptyShieldMinus2 = true;
+      logs.push({
+        kind: 'dream',
+        text: `${def.name} 強化《屬性盾》空盾效果生效，使 ${p.name} 本次攻擊傷害 -2！`,
+      });
     }
-    // 善惡一 【超渡】
-    if (p.virtueSin.salvation > 0) {
-      preDefDmg = cleanNum(preDefDmg * Math.max(0, 1 - 0.02 * p.virtueSin.salvation));
-    }
-    // 星宿一 attacker final dmg multipliers
-    if (p.trait === 'constellation') {
-      if (hasActiveMansion(p, 'ql_fang')) preDefDmg = cleanNum(preDefDmg * 1.015);
-      if (atk.element === 'physical' && hasActiveMansion(p, 'bh_wei')) preDefDmg = cleanNum(preDefDmg * 1.1);
-      if (atk.element === 'fire' && hasActiveMansion(p, 'zq_xing')) preDefDmg = cleanNum(preDefDmg * 1.05);
-    }
-    // 善惡一 【天傾】 ×2
-    if (atk.tianqingK) {
-      preDefDmg = cleanNum(preDefDmg * 2);
-    }
+
+    const evalPreDefDmg = (lightningDodgeBonus = 0) => {
+      let dmg = cleanNum(atk.rawBase + lightningDodgeBonus);
+      // 夢貘一 【睡意朦朧】 (awake): own attack dmg -1 (min 0)
+      if (hadControl[pid].drowsy) {
+        dmg = Math.max(0, cleanNum(dmg - 1));
+      }
+      // 夢貘一 強化《屬性盾》空盾: next enemy attack -2 (min 0)
+      if (consumedEmptyShieldMinus2) {
+        dmg = Math.max(0, cleanNum(dmg - 2));
+      }
+      // 時序一 v1.2 【時隙破綻】 +4 flat before 【因果閉環】 & %
+      if (def.chronos.timeFlawTurns > 0) {
+        dmg = cleanNum(dmg + 4);
+      }
+      // 時序一 v1.2 【因果閉環】 +4% per stack (uncapped), after +4 & before enemy % DR
+      if (p.trait === 'chronos' && p.chronos.causeLoop > 0) {
+        dmg = cleanNum(dmg * (1 + 0.04 * p.chronos.causeLoop));
+      }
+      // 善惡一 【超渡】
+      if (p.virtueSin.salvation > 0) {
+        dmg = cleanNum(dmg * Math.max(0, 1 - 0.02 * p.virtueSin.salvation));
+      }
+      // 星宿一 attacker final dmg multipliers
+      if (p.trait === 'constellation') {
+        if (hasActiveMansion(p, 'ql_fang')) dmg = cleanNum(dmg * 1.015);
+        if (atk.element === 'physical' && hasActiveMansion(p, 'bh_wei')) dmg = cleanNum(dmg * 1.1);
+        if (atk.element === 'fire' && hasActiveMansion(p, 'zq_xing')) dmg = cleanNum(dmg * 1.05);
+      }
+      // 善惡一 【天傾】 ×2
+      if (atk.tianqingK) {
+        dmg = cleanNum(dmg * 2);
+      }
+      return dmg;
+    };
+
+    let preDefDmg = evalPreDefDmg(0);
 
     // Raw damage sum for 天界之主 《無敵》 threshold (>=3 / >=10)
     const rawForInvincible = atk.rawBase;
@@ -2251,94 +2701,103 @@ function resolveSlot(match, slotIdx) {
     let blockedReason = '';
     let guardPierceRatio = 0; // 白虎．婁 10% pierce against Guard
 
-    // 1) 《無敵》
-    if (ec.invincibleFull) {
-      blocked = true;
-      blockedReason = '《無敵》（全免）';
-    } else if (ec.invincibleBasic && atk.element === 'physical') {
-      blocked = true;
-      blockedReason = '《無敵》（物理免疫）';
-    }
-
-    // 2) 時序一 《防禦．果》
-    if (!blocked && ec.defenseFruit && ec.defenseFruit.active) {
-      const df = ec.defenseFruit;
-      const matches =
-        (df.mode === 'physical' && atk.element === 'physical') ||
-        (df.mode !== 'physical' && df.mode === atk.element);
-      if (matches) {
-        if (df.mode === 'dark' && atk.ignoreDarkShield) {
-          logs.push({ kind: 'moon', text: `滿月暗傷無視 ${def.name} 的暗屬性《防禦．果》！` });
-        } else {
-          blocked = true;
-          blockedReason = `《防禦．果》`;
-          // Record actual blocked damage (using post-passive estimate or preDefDmg)
-          const estDmg = cleanNum(preDefDmg * getPassiveDefensePercentMult(def, atk.element, false));
-          df.blockedDmg = cleanNum(df.blockedDmg + estDmg);
-        }
+    if (!atk.ignoreAllActiveDefenses) {
+      // 1) 《無敵》
+      if (ec.invincibleFull) {
+        blocked = true;
+        blockedReason = '《無敵》（全免）';
+      } else if (ec.invincibleBasic && atk.element === 'physical') {
+        blocked = true;
+        blockedReason = '《無敵》（物理免疫）';
       }
-    }
 
-    // 3) Base 《防禦》
-    if (!blocked && ec.guardActive) {
-      const xwBlocksWater = def.trait === 'constellation' && def.constellation.palace === 'xuanwu';
-      if (atk.element === 'physical' || (xwBlocksWater && atk.element === 'water')) {
-        if (atk.element === 'physical' && hasActiveMansion(p, 'bh_lou')) {
-          // 白虎．婁: Guard only blocks 90%, 10% pierces!
-          guardPierceRatio = 0.1;
-          logs.push({ kind: 'constellation', text: `${p.name}【白虎．婁】穿透 ${def.name}《防禦》10% 物理傷害！` });
-        } else {
-          blocked = true;
-          blockedReason = '《防禦》';
-        }
-        if (xwBlocksWater) {
-          const healed = applyHeal(def, 1);
-          if (healed > 0) {
-            logs.push({ kind: 'constellation', text: `${def.name}【北宮．玄武】成功格擋回復 1 血` });
+      // 2) 時序一 《防禦．果》
+      if (!blocked && ec.defenseFruit && ec.defenseFruit.active) {
+        const df = ec.defenseFruit;
+        const matches =
+          (df.mode === 'physical' && atk.element === 'physical') ||
+          (df.mode !== 'physical' && df.mode === atk.element);
+        if (matches) {
+          if (df.mode === 'dark' && atk.ignoreDarkShield) {
+            logs.push({ kind: 'moon', text: `暗傷穿盾效果無視 ${def.name} 的暗屬性《防禦．果》！` });
+          } else {
+            blocked = true;
+            blockedReason = `《防禦．果》`;
+            const estDmg = cleanNum(preDefDmg * getPassiveDefensePercentMult(def, atk.element, false));
+            df.blockedDmg = cleanNum(df.blockedDmg + estDmg);
           }
         }
       }
-    }
 
-    // 4) Base 《屬性盾》
-    if (!blocked && ec.shieldElement && ec.shieldElement === atk.element) {
-      if (atk.element === 'dark' && atk.ignoreDarkShield) {
-        logs.push({ kind: 'moon', text: `${p.name} 滿月暗傷直接穿透 ${def.name} 暗屬性盾（不擋不反傷）！` });
-      } else if (
-        atk.element === 'wood' &&
-        p.trait === 'constellation' &&
-        p.constellation.palace === 'qinglong' &&
-        rng() < 0.2
-      ) {
-        logs.push({ kind: 'constellation', text: `${p.name}【東宮．青龍】20% 木傷破盾觸發！穿透木屬性盾` });
-      } else {
-        blocked = true;
-        blockedReason = `${ELEMENTS[ec.shieldElement].name}盾`;
-        const reflectAmt = cleanNum(preDefDmg * 0.1);
-        if (reflectAmt > 0) {
-          pendingReflects.push({ targetPid: pid, attackerPid: oppOf[pid], amount: reflectAmt });
+      // 3) Base 《防禦》
+      if (!blocked && ec.guardActive) {
+        const xwBlocksWater = def.trait === 'constellation' && def.constellation.palace === 'xuanwu';
+        if (atk.element === 'physical' || (xwBlocksWater && atk.element === 'water')) {
+          if (atk.element === 'physical' && hasActiveMansion(p, 'bh_lou')) {
+            guardPierceRatio = 0.1;
+            logs.push({ kind: 'constellation', text: `${p.name}【白虎．婁】穿透 ${def.name}《防禦》10% 物理傷害！` });
+          } else {
+            blocked = true;
+            blockedReason = '《防禦》';
+          }
+          if (xwBlocksWater) {
+            const healed = applyHeal(def, 1);
+            if (healed > 0) {
+              logs.push({ kind: 'constellation', text: `${def.name}【北宮．玄武】成功格擋回復 1 血` });
+            }
+          }
         }
       }
-    }
 
-    // 5) Base 《閃避》
-    if (!blocked && ec.dodgeActive) {
-      if (atk.undodgeable) {
-        logs.push({ kind: 'attack', text: `${p.name} 攻擊無法被閃避！` });
-      } else {
-        const dodgeRate = computeEffectiveDodgeRate(def, p, {
-          element: atk.element,
-          moonPhase: c.moonPhaseAtStart,
-          eclipseNewMoonStacks: atk.eclipsePhase === 'new' ? atk.eclipseStacks : 0,
-        });
-        if (rng() < dodgeRate) {
-          blocked = true;
-          blockedReason = `《閃避》（${(dodgeRate * 100).toFixed(1)}%）`;
+      // 4) Base 《屬性盾》 (enhanced to 35% reflect in 夢貘一 sleep / deep_sleep)
+      if (!blocked && ec.shieldElement && ec.shieldElement === atk.element) {
+        if (atk.element === 'dark' && atk.ignoreDarkShield) {
+          logs.push({ kind: 'moon', text: `${p.name} 暗傷直接穿透 ${def.name} 暗屬性盾（不擋不反傷）！` });
+        } else if (
+          atk.element === 'wood' &&
+          p.trait === 'constellation' &&
+          p.constellation.palace === 'qinglong' &&
+          rng() < 0.2
+        ) {
+          logs.push({ kind: 'constellation', text: `${p.name}【東宮．青龍】20% 木傷破盾觸發！穿透木屬性盾` });
         } else {
-          logs.push({
-            kind: 'defense',
-            text: `${def.name}《閃避》判定失敗（機率 ${(dodgeRate * 100).toFixed(1)}%）`,
+          blocked = true;
+          ec.shieldBlockedMatching = true;
+          const refRate = ec.dreamWasEnhancedAtStart ? 0.35 : 0.1;
+          blockedReason = `${ec.dreamWasEnhancedAtStart ? '強化' : ''}${ELEMENTS[ec.shieldElement].name}盾`;
+          const reflectAmt = cleanNum(preDefDmg * refRate);
+          if (reflectAmt > 0) {
+            pendingReflects.push({ targetPid: pid, attackerPid: oppOf[pid], amount: reflectAmt, rate: refRate });
+          }
+        }
+      }
+
+      // 5) Base 《閃避》 (+ Base v1.3 《雷電附魔》 failed-dodge +2 fixed Lightning dmg!)
+      if (!blocked && ec.dodgeActive) {
+        if (atk.undodgeable) {
+          logs.push({ kind: 'attack', text: `${p.name} 攻擊無法被閃避！` });
+        } else {
+          const dodgeRate = computeEffectiveDodgeRate(def, p, {
+            element: atk.element,
+            moonPhase: c.moonPhaseAtStart,
+            eclipseNewMoonStacks: atk.eclipsePhase === 'new' ? atk.eclipseStacks : 0,
           });
+          if (rng() < dodgeRate) {
+            blocked = true;
+            blockedReason = `《閃避》（${(dodgeRate * 100).toFixed(1)}%）`;
+          } else {
+            logs.push({
+              kind: 'defense',
+              text: `${def.name}《閃避》判定失敗（機率 ${(dodgeRate * 100).toFixed(1)}%）`,
+            });
+            if (atk.isLightningEnchant) {
+              preDefDmg = evalPreDefDmg(2);
+              logs.push({
+                kind: 'damage',
+                text: `${p.name}《雷電附魔》捕捉閃避失敗，額外造成固定 +2 點雷屬性傷害！`,
+              });
+            }
+          }
         }
       }
     }
@@ -2365,51 +2824,122 @@ function resolveSlot(match, slotIdx) {
       continue;
     }
 
-    // Step 4c: Passive flat DR (玄武 spirit, 朱雀．張), then % DR, then 血池 flat bonus
+    // Step 4c: Passive flat DR (玄武 spirit, 朱雀．張, 夢貘一 branches), then % DR, then 血池 & 你猜我在哪
     let finalDmg = preDefDmg;
     if (guardPierceRatio > 0) {
       finalDmg = cleanNum(finalDmg * guardPierceRatio);
     }
 
-    // 玄武 summon flat DR (only if not under 破甲)
-    if (def.trait === 'constellation') {
-      const xwSpirit = getSpirit(def, 'xuanwu');
-      if (xwSpirit && !hadControl[oppOf[pid]].armorBreak) {
-        const prob = xwSpirit.heaven ? 0.8 : 0.5;
-        if (rng() < prob) {
-          const red = xwSpirit.heaven ? 7 : 5;
-          const addW = xwSpirit.heaven ? 8 : 5;
-          finalDmg = Math.max(0, cleanNum(finalDmg - red));
-          def.constellation.fourSymbols.water += addW;
-          logs.push({
-            kind: 'constellation',
-            text: `${def.name}《${xwSpirit.heaven ? '天靈．玄武' : '玄武'}》觸發防禦！減傷 ${red} 並疊 +${addW}【四象．水】`,
-          });
-        }
-      }
-      if (atk.element === 'fire' && hasActiveMansion(def, 'zq_zhang')) {
-        finalDmg = Math.max(0, cleanNum(finalDmg - 3));
+    // 夢貘一 《你猜我在哪》 check (only on direct hand card attacks that don't ignore slot effects)
+    let hideZeroed = false;
+    let hideMult = 1;
+    if (def.dream.hideSlot !== null && atk.isHandCard && !atk.ignoreAllActiveDefenses) {
+      if (def.dream.hideSlot !== slotIdx) {
+        hideZeroed = true;
+        finalDmg = 0;
+        logs.push({
+          kind: 'dream',
+          text: `${def.name}《你猜我在哪》躲藏成功（非選定格），${p.name} 本次本體傷害歸 0！`,
+        });
+      } else {
+        hideMult = 2.5;
+        logs.push({
+          kind: 'dream',
+          text: `${p.name} 抓中 ${def.name}《你猜我在哪》躲藏格（第 ${slotIdx + 1} 格），本體傷害 ×2.5！`,
+        });
       }
     }
 
-    // Passive % DR / Vulnerability
-    const defMult = getPassiveDefensePercentMult(def, atk.element, false);
-    finalDmg = cleanNum(finalDmg * defMult);
+    if (!hideZeroed) {
+      // 夢貘一 【力大無窮】 <= 5 direct enemy card dmg => flat -1
+      if (
+        def.trait === 'dream' &&
+        def.dream.stage === 'deep_sleep' &&
+        def.dream.branch === 'power' &&
+        atk.isHandCard &&
+        finalDmg > 0 &&
+        finalDmg <= 5
+      ) {
+        finalDmg = Math.max(0, cleanNum(finalDmg - 1));
+        logs.push({ kind: 'dream', text: `${def.name}【力大無窮】承受 ≤5 本體傷，固定減免 1 點傷害` });
+      }
 
-    // 善惡一 【血池】 flat + floor(bloodPool / 10) AFTER % multipliers
-    if (
-      p.trait === 'virtue_sin' &&
-      (p.virtueSin.state === 'demon' || p.virtueSin.state === 'demon_lord') &&
-      p.virtueSin.bloodPool >= 10
-    ) {
-      const bpBonus = Math.floor(p.virtueSin.bloodPool / 10);
-      finalDmg = cleanNum(finalDmg + bpBonus);
+      // 夢貘一 【邏輯崩壞】 attacked (max 1/slot): -1 sleepiness -> -3 dmg & +2 disturb
+      if (
+        def.trait === 'dream' &&
+        def.dream.stage === 'deep_sleep' &&
+        def.dream.branch === 'chaos' &&
+        atk.isHandCard &&
+        !ec.dreamChaosUsedDrThisSlot
+      ) {
+        ec.dreamChaosUsedDrThisSlot = true;
+        p.dream.disturb += 2;
+        if (!ec.dreamChaosOnlyOneSleepinessAtStart && def.dream.sleepiness >= 1) {
+          def.dream.sleepiness -= 1;
+          finalDmg = Math.max(0, cleanNum(finalDmg - 3));
+          logs.push({
+            kind: 'dream',
+            text: `${def.name}【邏輯崩壞】耗 1【睡意】（剩 ${def.dream.sleepiness}）減傷 -3 並附加 ${p.name} +2【擾夢】`,
+          });
+        } else {
+          logs.push({
+            kind: 'dream',
+            text: `${def.name}【邏輯崩壞】睡意不足減傷（優先行動回血），仍附加 ${p.name} +2【擾夢】`,
+          });
+        }
+      }
+
+      // 玄武 summon flat DR (only if not under 破甲)
+      if (def.trait === 'constellation') {
+        const xwSpirit = getSpirit(def, 'xuanwu');
+        if (xwSpirit && !hadControl[oppOf[pid]].armorBreak) {
+          const prob = xwSpirit.heaven ? 0.8 : 0.5;
+          if (rng() < prob) {
+            const red = xwSpirit.heaven ? 7 : 5;
+            const addW = xwSpirit.heaven ? 8 : 5;
+            finalDmg = Math.max(0, cleanNum(finalDmg - red));
+            def.constellation.fourSymbols.water += addW;
+            logs.push({
+              kind: 'constellation',
+              text: `${def.name}《${xwSpirit.heaven ? '天靈．玄武' : '玄武'}》觸發防禦！減傷 ${red} 並疊 +${addW}【四象．水】`,
+            });
+          }
+        }
+        if (atk.element === 'fire' && hasActiveMansion(def, 'zq_zhang')) {
+          finalDmg = Math.max(0, cleanNum(finalDmg - 3));
+        }
+      }
+
+      // Passive % DR / Vulnerability
+      const defMult = getPassiveDefensePercentMult(def, atk.element, false);
+      finalDmg = cleanNum(finalDmg * defMult);
+
+      // 善惡一 【血池】 flat + floor(bloodPool / 10) AFTER % multipliers
+      if (
+        p.trait === 'virtue_sin' &&
+        (p.virtueSin.state === 'demon' || p.virtueSin.state === 'demon_lord') &&
+        p.virtueSin.bloodPool >= 10
+      ) {
+        const bpBonus = Math.floor(p.virtueSin.bloodPool / 10);
+        finalDmg = cleanNum(finalDmg + bpBonus);
+      }
+
+      // 《你猜我在哪》 chosen-slot ×2.5 final multiplier
+      if (hideMult !== 1) {
+        finalDmg = cleanNum(finalDmg * hideMult);
+      }
     }
 
     const dealt = applyHpDamage(def, p, finalDmg, { round: match.round, logs });
     ec.directDmgTaken = cleanNum(ec.directDmgTaken + dealt);
     ec.totalDmgTaken = cleanNum(ec.totalDmgTaken + dealt);
     c.dealtAttackDmg = cleanNum(c.dealtAttackDmg + dealt);
+    if (dealt > 0 && atk.isHandCard) {
+      ec.directEnemyCardDmgTaken = cleanNum(ec.directEnemyCardDmgTaken + dealt);
+      if (ec.shieldElement && ec.shieldElement !== atk.element) {
+        ec.nonMatchingShieldDirectDmg = cleanNum(ec.nonMatchingShieldDirectDmg + dealt);
+      }
+    }
 
     logs.push({
       kind: 'damage',
@@ -2510,6 +3040,12 @@ function resolveSlot(match, slotIdx) {
     const finalDmg = cleanNum(dp.dmg * mult);
     const dealt = applyHpDamage(defPlayer, atkPlayer, finalDmg, { round: match.round, logs });
     defCtx.totalDmgTaken = cleanNum(defCtx.totalDmgTaken + dealt);
+    if (dealt > 0) {
+      defCtx.directEnemyCardDmgTaken = cleanNum(defCtx.directEnemyCardDmgTaken + dealt);
+      if (defCtx.shieldElement && defCtx.shieldElement !== 'lightning') {
+        defCtx.nonMatchingShieldDirectDmg = cleanNum(defCtx.nonMatchingShieldDirectDmg + dealt);
+      }
+    }
     logs.push({
       kind: 'judgement',
       text: `${dp.label} 對 ${defPlayer.name} 造成 ${fmtNum(dealt)} 點雷屬性傷害！`,
@@ -2533,9 +3069,10 @@ function resolveSlot(match, slotIdx) {
     ctx[ref.targetPid].reflectDmgTaken = cleanNum(ctx[ref.targetPid].reflectDmgTaken + dealt);
     ctx[ref.targetPid].totalDmgTaken = cleanNum(ctx[ref.targetPid].totalDmgTaken + dealt);
     if (dealt > 0) {
+      const pct = Math.round((ref.rate || 0.1) * 100);
       logs.push({
         kind: 'damage',
-        text: `${reflector.name}《屬性盾》反彈 10% 傷害 → ${target.name} 承受 ${fmtNum(dealt)} 點反傷`,
+        text: `${reflector.name}《屬性盾》反彈 ${pct}% 傷害 → ${target.name} 承受 ${fmtNum(dealt)} 點反傷`,
       });
     }
   }
@@ -2693,20 +3230,76 @@ function resolveSlot(match, slotIdx) {
       const healed = applyHeal(p, c.judgementHeal);
       if (healed > 0) logs.push({ kind: 'heal', text: `${p.name} 審判回血 +${fmtNum(healed)}` });
     }
+    // 夢貘一 【邏輯崩壞】 scheduled slot heal (2.5 HP)
+    if (c.dreamChaosSlotHeal > 0) {
+      const healed = applyHeal(p, c.dreamChaosSlotHeal);
+      if (healed > 0) logs.push({ kind: 'heal', text: `${p.name}【邏輯崩壞】回復 ${fmtNum(healed)} 血` });
+    }
     if (!c.nullified && !c.healCancelledByJudgement) {
       if (c.cardId === 'heal') {
-        const healVal = c.totalDmgTaken >= 1 ? 1 : 2;
-        const healed = applyHeal(p, healVal);
-        logs.push({
-          kind: 'heal',
-          text: `${p.name}《治療》${c.totalDmgTaken >= 1 ? '（受 ≥1 傷減半）' : ''}回復 ${fmtNum(healed)} 血`,
-        });
+        if (c.dreamWasEnhancedAtStart) {
+          // 夢貘一 強化《治療》: no enemy attack dmg => +5 HP (+3 sleepiness in sleep); took enemy attack dmg => +2 HP & -1 sleepiness
+          if (c.directEnemyCardDmgTaken > 0) {
+            const healed = applyHeal(p, 2);
+            c.dreamEnhancedHealPenalty = true;
+            logs.push({
+              kind: 'heal',
+              text: `${p.name} 強化《治療》（受敵攻擊）回復 ${fmtNum(healed)} 血（牌面扣 1【睡意】）`,
+            });
+          } else {
+            const healed = applyHeal(p, 5);
+            if (p.dream.stage === 'sleep') c.dreamEnhancedHealBonus = true;
+            logs.push({
+              kind: 'heal',
+              text: `${p.name} 強化《治療》回復 ${fmtNum(healed)} 血${p.dream.stage === 'sleep' ? '（+3【睡意】）' : ''}`,
+            });
+          }
+        } else {
+          const healVal = c.totalDmgTaken >= 1 ? 1 : 2;
+          const healed = applyHeal(p, healVal);
+          logs.push({
+            kind: 'heal',
+            text: `${p.name}《治療》${c.totalDmgTaken >= 1 ? '（受 ≥1 傷減半）' : ''}回復 ${fmtNum(healed)} 血`,
+          });
+        }
+      } else if (c.cardId === 'dream_big_heal') {
+        const healed = applyHeal(p, 15);
+        logs.push({ kind: 'heal', text: `${p.name}《大回血之術》穩定回復 ${fmtNum(healed)} 血！` });
       } else if (c.cardId === 'discern') {
         const healed = applyHeal(p, 2);
         logs.push({ kind: 'heal', text: `${p.name}《明辨》穩定回復 ${fmtNum(healed)} 血` });
         if (p.trait === 'judgement' && rng() < 0.05) {
           addPrestige(p, 1, logs);
         }
+      }
+    }
+
+    // 夢貘一 強化《屬性盾》 Case 1/2/3 (evaluated BEFORE end-of-slot HP baseline!)
+    if (c.dreamWasEnhancedAtStart && !c.nullified && !c.repaidDebt && c.cardId === 'element_shield') {
+      if (c.shieldBlockedMatching) {
+        if (p.dream.stage === 'sleep') c.dreamEnhancedShieldBonus = true;
+      } else if (c.nonMatchingShieldDirectDmg > 0 && p.hp > 0) {
+        if (p.dream.sleepiness >= 1) {
+          p.dream.sleepiness -= 1;
+          const healAmt = Math.max(3, cleanNum(c.nonMatchingShieldDirectDmg * 0.5));
+          const healed = applyHeal(p, healAmt);
+          logs.push({
+            kind: 'dream',
+            text: `${p.name} 強化《屬性盾》受非指定本體傷（${fmtNum(c.nonMatchingShieldDirectDmg)}），耗 1【睡意】（剩 ${p.dream.sleepiness}）回復 ${fmtNum(healed)} 血（50% 保底 3）`,
+          });
+        } else {
+          const healed = applyHeal(p, 2);
+          logs.push({
+            kind: 'dream',
+            text: `${p.name} 強化《屬性盾》受非指定本體傷（0 睡意），回復 ${fmtNum(healed)} 血`,
+          });
+        }
+      } else if (c.directEnemyCardDmgTaken === 0) {
+        p.dream.nextEnemyAtkMinus2 = true;
+        logs.push({
+          kind: 'dream',
+          text: `${p.name} 強化《屬性盾》空盾生效：敵方下一次攻擊牌傷害 -2！`,
+        });
       }
     }
   }
@@ -2718,6 +3311,8 @@ function resolveSlot(match, slotIdx) {
     if (hadControl[pid].shackle && p.shackleTurns > 0) p.shackleTurns -= 1;
     if (hadControl[pid].beiming && p.constellation.beimingShieldTurns > 0) p.constellation.beimingShieldTurns -= 1;
     if (hadControl[pid].shadowSplit && p.virtueSin.shadowSplitTurns > 0) p.virtueSin.shadowSplitTurns -= 1;
+    if (hadControl[pid].daze && p.dream.dazeTurns > 0) p.dream.dazeTurns -= 1;
+    if (hadControl[pid].drowsy && p.dream.drowsyTurns > 0) p.dream.drowsyTurns -= 1;
   }
 
   // 6c. Non-attack auxiliary cards
@@ -2765,7 +3360,25 @@ function resolveSlot(match, slotIdx) {
       } else {
         // Lasts current slot fruit phase + next slot + next slot fruit phase (2 remaining ticks)
         opp.chronos.timeFlawTurns = 2;
-        logs.push({ kind: 'chronos', text: `${p.name} 施加【時隙破綻】（受攻擊固定 +3 傷，持續至下格果牌結束）` });
+        logs.push({ kind: 'chronos', text: `${p.name} 施加【時隙破綻】（受攻擊固定 +4 傷，持續至下格果牌結束）` });
+      }
+    } else if (c.cardId === 'dream_nuke') {
+      if (!c.attackCancelledByJudgement) {
+        opp.dream.radiations.push({ id: genUid('rad'), remainingTurns: 5 });
+        logs.push({
+          kind: 'dream',
+          text: `${p.name}《送你一顆核彈》為 ${opp.name} 附加 1 層 5 行動【輻射】（現共 ${opp.dream.radiations.length} 層）！`,
+        });
+      }
+    } else if (c.cardId === 'dream_sleep') {
+      if (enemyPurified) {
+        logs.push({ kind: 'control', text: `${opp.name}《淨化》抵抗了《你，去睡覺》的【迷離】！` });
+      } else {
+        opp.dream.dazeTurns = Math.max(opp.dream.dazeTurns, 4);
+        logs.push({
+          kind: 'dream',
+          text: `${p.name}《你，去睡覺》對 ${opp.name} 施加 4 行動【迷離】（一般手牌 45% 無效化）！`,
+        });
       }
     } else if (c.cardId === 'nightfall') {
       if (p.trait !== 'moon' || p.moon.stacks < 1) {
@@ -2885,12 +3498,18 @@ function resolveSlot(match, slotIdx) {
           blockSrc = '《防禦》';
         } else if (ec.shieldElement && ec.shieldElement === elem) {
           blocked = true;
-          blockSrc = `${ELEMENTS[elem].name}盾`;
-          const refAmt = cleanNum(X * 0.1 * getPassiveDefensePercentMult(p, 'neutral', true));
+          ec.shieldBlockedMatching = true;
+          if (ec.dreamWasEnhancedAtStart) {
+            if (opp.dream.stage === 'sleep') ec.dreamEnhancedShieldBonus = true;
+            opp.dream.nextEnemyAtkMinus2 = false;
+          }
+          const refRate = ec.dreamWasEnhancedAtStart ? 0.35 : 0.1;
+          blockSrc = `${ec.dreamWasEnhancedAtStart ? '強化' : ''}${ELEMENTS[elem].name}盾`;
+          const refAmt = cleanNum(X * refRate * getPassiveDefensePercentMult(p, 'neutral', true));
           const refDealt = applyHpDamage(p, opp, refAmt, { round: match.round, logs });
           logs.push({
             kind: 'damage',
-            text: `${opp.name}《屬性盾》擋下《攻擊．果》並反彈 10% → ${p.name} 承受 ${fmtNum(refDealt)} 傷`,
+            text: `${opp.name}《屬性盾》擋下《攻擊．果》並反彈 ${Math.round(refRate * 100)}% → ${p.name} 承受 ${fmtNum(refDealt)} 傷`,
           });
         } else if (ec.dodgeActive) {
           const dr = computeEffectiveDodgeRate(opp, p, { element: elem });
@@ -2907,11 +3526,23 @@ function resolveSlot(match, slotIdx) {
           ec.blockedRawDmgSum = cleanNum(ec.blockedRawDmgSum + X);
           logs.push({ kind: 'chronos', text: `${p.name}《攻擊．果》（${ELEMENTS[elem].name} ${X}）遭 ${opp.name} ${blockSrc}擋下！` });
         } else {
+          let fruitDmg = X;
+          if (opp.dream.hideSlot !== null) {
+            if (opp.dream.hideSlot !== slotIdx) {
+              fruitDmg = 0;
+              logs.push({ kind: 'dream', text: `${opp.name}《你猜我在哪》躲藏成功，使《攻擊．果》傷害歸 0！` });
+            } else {
+              fruitDmg = cleanNum(X * 2.5);
+              logs.push({ kind: 'dream', text: `${p.name}《攻擊．果》抓中 ${opp.name}《你猜我在哪》躲藏格，傷害 ×2.5（${fmtNum(fruitDmg)}）！` });
+            }
+          }
           // Bypasses 1-HP lock and passive DR (represents damage conclusion!)
-          actualA = applyHpDamage(opp, p, X, { bypassLock: true, round: match.round, logs });
+          actualA = applyHpDamage(opp, p, fruitDmg, { bypassLock: true, round: match.round, logs });
           if (actualA > 0) {
             opp.chronos.soulBar = cleanNum(opp.chronos.soulBar + actualA);
             opp.chronos.soulLinks.push({ id: soulLinkId, remaining: actualA });
+            ec.directEnemyCardDmgTaken = cleanNum(ec.directEnemyCardDmgTaken + actualA);
+            ec.totalDmgTaken = cleanNum(ec.totalDmgTaken + actualA);
           }
           logs.push({
             kind: 'chronos',
@@ -3340,6 +3971,149 @@ function resolveSlot(match, slotIdx) {
     }
   }
 
+  // 10c. 夢貘一 Step 6: Single-Slot HP Baseline, Sleepiness Gain/Loss, >5 Counters, Stage Transitions & Finishers
+  for (const pid of ['p1', 'p2']) {
+    const c = ctx[pid];
+    const p = c.player;
+    const opp = c.enemy;
+    if (p.trait !== 'dream') continue;
+
+    // Special case: 《夢，該醒了》 safely exits deep_sleep with no drowsyTurns
+    if (c.dreamUsedDreamWakeCard && !c.nullified) {
+      p.dream.stage = 'awake';
+      p.dream.branch = null;
+      p.dream.sleepiness = 0;
+      setDreamWalkOnAllAttackCards(p, false);
+      logs.push({
+        kind: 'dream',
+        text: `${p.name}《夢，該醒了》收尾完成，安全退出【深度休眠】（不陷入【睡意朦朧】）！`,
+      });
+      continue;
+    }
+
+    const hpBefore = report.hpBefore[pid];
+    const hpAfter = p.hp;
+    const noNetLoss = hpAfter >= hpBefore;
+    const netLoss = hpAfter < hpBefore;
+    let forceWakeUpAnger = false;
+
+    // Enhanced shield / heal +3 sleepiness (sleep stage only; deep_sleep never gains sleepiness)
+    if (p.dream.stage === 'sleep') {
+      if (c.dreamEnhancedShieldBonus) {
+        p.dream.sleepiness += 3;
+        logs.push({ kind: 'dream', text: `${p.name} 強化《屬性盾》格擋獎勵 +3【睡意】（共 ${p.dream.sleepiness}）` });
+      }
+      if (c.dreamEnhancedHealBonus) {
+        p.dream.sleepiness += 3;
+        logs.push({ kind: 'dream', text: `${p.name} 強化《治療》無損獎勵 +3【睡意】（共 ${p.dream.sleepiness}）` });
+      }
+    }
+
+    // Enhanced heal card-face -1 sleepiness (stacks with sleep passive net-loss -1!)
+    if (c.dreamEnhancedHealPenalty) {
+      p.dream.sleepiness = Math.max(0, p.dream.sleepiness - 1);
+      logs.push({ kind: 'dream', text: `${p.name} 強化《治療》受擊牌面扣除 1【睡意】（剩 ${p.dream.sleepiness}）` });
+    }
+
+    // Stage-specific HP baseline & >5 counters
+    if (p.dream.stage === 'awake') {
+      if (noNetLoss) {
+        p.dream.sleepiness += 1;
+        logs.push({ kind: 'dream', text: `${p.name}【清醒期】無損 +1【睡意】（共 ${p.dream.sleepiness}）` });
+      }
+    } else if (p.dream.stage === 'sleep') {
+      if (noNetLoss) {
+        p.dream.sleepiness += 1;
+        logs.push({ kind: 'dream', text: `${p.name}【睡眠】無損 +1【睡意】（共 ${p.dream.sleepiness}）` });
+      } else if (netLoss && c.directEnemyCardDmgTaken > 0) {
+        p.dream.sleepiness = Math.max(0, p.dream.sleepiness - 1);
+        opp.dream.disturb += 1;
+        logs.push({
+          kind: 'dream',
+          text: `${p.name}【睡眠】受敵本體傷淨損血：-1【睡意】（剩 ${p.dream.sleepiness}）、${opp.name} +1【擾夢】（共 ${opp.dream.disturb}）`,
+        });
+      }
+    } else if (p.dream.stage === 'deep_sleep') {
+      if (p.dream.branch === 'power' && netLoss && c.directEnemyCardDmgTaken > 5) {
+        if (p.dream.sleepiness < 2) {
+          const rem = p.dream.sleepiness;
+          p.dream.sleepiness = 0;
+          p.dream.remnant += rem;
+          forceWakeUpAnger = true;
+          logs.push({
+            kind: 'dream',
+            text: `${p.name}【力大無窮】受 >5 本體傷且睡意不足 2（${rem} 層轉【殘夢】），立即退出並發動《起床氣》！`,
+          });
+        } else {
+          p.dream.sleepiness -= 2;
+          opp.dream.disturb += 1;
+          logs.push({
+            kind: 'dream',
+            text: `${p.name}【力大無窮】受 >5 本體傷：-2【睡意】（剩 ${p.dream.sleepiness}）、${opp.name} +1【擾夢】、反彈 2 暗傷`,
+          });
+          dealPassiveDamage(p, opp, 2, 'dark', {
+            round: match.round,
+            rng,
+            logs,
+            label: `${p.name}【力大無窮】反彈`,
+          });
+        }
+      } else if (p.dream.branch === 'wish' && netLoss && c.directEnemyCardDmgTaken > 5) {
+        if (p.dream.sleepiness <= 2) {
+          p.dream.sleepiness = 0;
+          forceWakeUpAnger = true;
+          logs.push({
+            kind: 'dream',
+            text: `${p.name}【心想事成】受 >5 本體傷且睡意 ≤2，清空睡意立即退出並發動《起床氣》！`,
+          });
+        } else {
+          p.dream.sleepiness -= 2;
+          opp.dream.disturb += 1;
+          const h = applyHeal(p, 1);
+          logs.push({
+            kind: 'dream',
+            text: `${p.name}【心想事成】受 >5 本體傷：-2【睡意】（剩 ${p.dream.sleepiness}）、${opp.name} +1【擾夢】、回復 ${fmtNum(h)} 血`,
+          });
+        }
+      }
+    }
+
+    // Immediate stage transitions & finishers
+    if (c.dreamScheduledDreamWakeEnd) {
+      castDreamEndFinisher(p, opp, match, logs);
+    } else if (forceWakeUpAnger) {
+      castDreamWakeUpAnger(p, opp, match, logs);
+    } else if (p.dream.stage === 'awake' && p.dream.sleepiness >= 8) {
+      p.dream.stage = 'sleep';
+      p.dream.drowsyTurns = 0;
+      logs.push({
+        kind: 'dream',
+        text: `${p.name}【睡意】達 ${p.dream.sleepiness} 層（≥8），立即進入【睡眠】狀態！（強化《屬性盾》與《治療》）`,
+      });
+    } else if (p.dream.stage === 'sleep') {
+      if (p.dream.sleepiness <= 0) {
+        castDreamWakeUpAnger(p, opp, match, logs);
+      } else if (p.dream.sleepiness >= 22) {
+        const r = rng();
+        const branch = r < 0.35 ? 'power' : r < 0.65 ? 'wish' : 'chaos';
+        p.dream.stage = 'deep_sleep';
+        p.dream.branch = branch;
+        if (branch === 'power') {
+          setDreamWalkOnAllAttackCards(p, true);
+        }
+        logs.push({
+          kind: 'dream',
+          text: `${p.name}【睡意】達 ${p.dream.sleepiness} 層（≥22），進入【深度休眠．美夢時刻】→ 隨機覺醒【${DREAM_BRANCH_NAMES[branch]}】！`,
+        });
+      }
+    } else if (p.dream.stage === 'deep_sleep') {
+      // Note: wish allows 0 sleepiness mid-round (penalized at round end if still 0)
+      if ((p.dream.branch === 'power' || p.dream.branch === 'chaos') && p.dream.sleepiness <= 0) {
+        castDreamWakeUpAnger(p, opp, match, logs);
+      }
+    }
+  }
+
   // Final death/revive check after end-of-slot passive damage!
   resolveRevivesAndDeath(match, logs);
 
@@ -3364,6 +4138,9 @@ function startNewRound(match) {
     p.chronos.attackFruitUsedRound = false;
     p.chronos.defenseFruitUsedRound = false;
     p.virtueSin.saintRoundDR = false;
+    p.dream.shopHand = [];
+    p.dream.shopBoughtCounts = {};
+    p.dream.hideSlot = null;
     if (p.virtueSin.boneDragonLockRound && p.virtueSin.boneDragonLockRound < match.round) {
       p.virtueSin.boneDragonLockRound = null;
     }
@@ -3456,6 +4233,11 @@ function validatePlacement(match, pid, slotOrders) {
       return { valid: false, error: `審判牌只能配置於指定的審判格` };
     }
 
+    // 夢貘一 《夢，該醒了》 Slot 5 ONLY check
+    if (o.card.cardId === 'dream_wake' && i !== 4) {
+      return { valid: false, error: '《夢，該醒了》僅能配置於第 5 格（本輪最後一個行動）' };
+    }
+
     if (o.attackFruit) {
       attackFruitCount += 1;
       if (attackFruitCount > 1) return { valid: false, error: '每輪至多施放 1 次《攻擊．果》' };
@@ -3470,22 +4252,77 @@ function validatePlacement(match, pid, slotOrders) {
   }
   return { valid: true };
 }
+function buyDreamShopCard(match, pid, cardId, hideSlot = null) {
+  if (!match || match.phase !== 'placement') {
+    return { ok: false, error: '僅能於出牌階段購買商店卡牌' };
+  }
+  if (match.placements[pid]) {
+    return { ok: false, error: '已鎖定排陣，無法再購買商店卡牌' };
+  }
+  const p = match.players[pid];
+  if (!p || p.trait !== 'dream' || p.dream.stage !== 'deep_sleep' || p.dream.branch !== 'wish') {
+    return { ok: false, error: '僅處於【深度休眠．心想事成】時可開啟《夢裡什麼都有商店》' };
+  }
+  const item = DREAM_SHOP_ITEMS.find((it) => it.cardId === cardId);
+  if (!item) {
+    return { ok: false, error: '未知的商店衍生卡牌' };
+  }
+  const bought = p.dream.shopBoughtCounts[cardId] || 0;
+  if (bought >= item.maxPerRound) {
+    return { ok: false, error: `《${CARDS[cardId].name}》本輪已達限購次數（${item.maxPerRound} 次）` };
+  }
+  if (p.dream.sleepiness < item.price) {
+    return { ok: false, error: `【睡意】不足（需要 ${item.price} 層，目前 ${p.dream.sleepiness} 層）` };
+  }
+
+  if (cardId === 'dream_hide') {
+    const slotNum = Number(hideSlot);
+    if (!Number.isInteger(slotNum) || slotNum < 0 || slotNum > 4) {
+      return { ok: false, error: '請先選定《你猜我在哪》的秘密躲藏格位（第 1～5 格）' };
+    }
+    p.dream.sleepiness -= item.price;
+    p.dream.shopBoughtCounts[cardId] = bought + 1;
+    p.dream.hideSlot = slotNum;
+    const msg = `${p.name} 於商店耗 ${item.price}【睡意】購買《你猜我在哪》（躲藏格位秘密鎖定，持續至本輪結束）`;
+    if (match.roundStartLogs) match.roundStartLogs.push({ kind: 'dream', text: msg });
+    return { ok: true, message: msg };
+  }
+
+  p.dream.sleepiness -= item.price;
+  p.dream.shopBoughtCounts[cardId] = bought + 1;
+  const derivedCard = {
+    uid: genUid('dream'),
+    cardId,
+    mansionMark: null,
+    vsMark: null,
+    causeMark: null,
+    dreamWalk: false,
+  };
+  p.dream.shopHand.push(derivedCard);
+  const msg = `${p.name} 於商店耗 ${item.price}【睡意】購買《${CARDS[cardId].name}》（已公開加入本輪手牌）`;
+  if (match.roundStartLogs) match.roundStartLogs.push({ kind: 'dream', text: msg });
+  return { ok: true, card: derivedCard, message: msg };
+}
 function submitPlacement(match, pid, slotOrders) {
   const check = validatePlacement(match, pid, slotOrders);
   if (!check.valid) return check;
   match.placements[pid] = slotOrders;
 
-  // CRITICAL: Do NOT remove placed cards from p.hand until BOTH players have locked in!
-  // Otherwise the opponent can see which 5 cards remain in p.hand and deduce the 5 hidden slots!
+  // CRITICAL: Do NOT remove placed cards from p.hand (or p.dream.shopHand) until BOTH players have locked in!
+  // Otherwise the opponent can see which cards remain and deduce the 5 hidden slots!
   if (match.placements.p1 && match.placements.p2) {
     for (const id of ['p1', 'p2']) {
       const p = match.players[id];
       const placedUids = new Set(match.placements[id].map((o) => o.card.uid));
       p.hand = p.hand.filter((c) => !placedUids.has(c.uid));
+      p.dream.shopHand = p.dream.shopHand.filter((c) => !placedUids.has(c.uid));
       p.judgement.derivedHand = []; // unused derived judgement cards removed from game
     }
     match.phase = 'resolving';
     match.currentSlotIndex = 0;
+
+    // 夢貘一 【邏輯崩壞】 30% Time Desync triggers AFTER both lock in, BEFORE Slot 1 resolves!
+    triggerChaosTimeDesyncIfNeeded(match);
   }
   return { valid: true };
 }
@@ -3514,15 +4351,58 @@ function resolveAllRemainingSlots(match) {
 }
 function finalizeRound(match) {
   if (match.phase === 'finished') return;
+  const lastReportLogs =
+    match.slotReports.length > 0 ? match.slotReports[match.slotReports.length - 1].logs : match.roundStartLogs || [];
 
   for (const pid of ['p1', 'p2']) {
     const p = match.players[pid];
+    const opp = match.players[pid === 'p1' ? 'p2' : 'p1'];
     // Remaining unplayed hand cards move to discard
     if (p.hand.length > 0) {
       p.discard.push(...p.hand);
       p.hand = [];
     }
     p.judgement.derivedHand = [];
+
+    // 夢貘一: Destroy unused shop cards (NOT discarded) & refund ceil(50% price) sleepiness!
+    if (p.dream.shopHand.length > 0) {
+      let refund = 0;
+      const names = [];
+      for (const sc of p.dream.shopHand) {
+        const it = DREAM_SHOP_ITEMS.find((x) => x.cardId === sc.cardId);
+        if (it && it.refund50 > 0) refund += it.refund50;
+        names.push(CARDS[sc.cardId]?.name || sc.cardId);
+      }
+      p.dream.shopHand = [];
+      if (refund > 0) {
+        p.dream.sleepiness += refund;
+      }
+      lastReportLogs.push({
+        kind: 'dream',
+        text: `${p.name} 輪末銷毀未使用商店牌（${names.join('、')}），返還 +${refund}【睡意】（現 ${p.dream.sleepiness} 層）`,
+      });
+    }
+    p.dream.hideSlot = null;
+    p.dream.shopBoughtCounts = {};
+
+    // 夢貘一 【心想事成】 0-sleepiness round-end penalty exit!
+    if (
+      p.trait === 'dream' &&
+      p.dream.stage === 'deep_sleep' &&
+      p.dream.branch === 'wish' &&
+      p.dream.sleepiness <= 0
+    ) {
+      p.dream.stage = 'awake';
+      p.dream.branch = null;
+      p.dream.sleepiness = 0;
+      const clearedDist = opp.dream.disturb;
+      opp.dream.disturb = 0;
+      p.dream.drowsyTurns = 3;
+      lastReportLogs.push({
+        kind: 'dream',
+        text: `${p.name}【心想事成】輪末【睡意】歸零，觸發 0 層懲罰退場！退出【深度休眠】（不發動《起床氣》、清空 ${opp.name} ${clearedDist} 層【擾夢】、承受滿額 3 行動【睡意朦朧】）`,
+      });
+    }
   }
 
   match.history.push({
@@ -3608,8 +4488,39 @@ function aiBuildPlacement(match, pid) {
     triggerDemonGateAction(match, pid);
   }
 
+  // 夢貘一 【心想事成】: purchase tactical shop cards before building placement (local AI/sandbox only)
+  if (
+    match.mode !== 'remote' &&
+    p.trait === 'dream' &&
+    p.dream.stage === 'deep_sleep' &&
+    p.dream.branch === 'wish'
+  ) {
+    let boughtNow = p.dream.shopHand.length;
+    if (p.hp <= 60 && p.dream.sleepiness >= 4 && boughtNow < 3) {
+      if (buyDreamShopCard(match, pid, 'dream_big_heal').ok) boughtNow++;
+    }
+    if (p.dream.sleepiness >= 6 && boughtNow < 3) {
+      if (buyDreamShopCard(match, pid, 'dream_nuke').ok) boughtNow++;
+    }
+    if (p.dream.sleepiness >= 5 && boughtNow < 3 && rng() < 0.65) {
+      if (buyDreamShopCard(match, pid, 'dream_sleep').ok) boughtNow++;
+    }
+    if (p.dream.sleepiness >= 6 && boughtNow < 4 && rng() < 0.5) {
+      if (buyDreamShopCard(match, pid, 'dream_nuke').ok) boughtNow++;
+    }
+    // Buy 《夢，該醒了》 if low sleepiness (avoid 0-sleepiness penalty!) or enemy is in lethal range
+    const wakeDmg = 10 + 2 * enemy.dream.disturb + 1.5 * Math.max(0, p.dream.sleepiness - 2);
+    if (
+      p.dream.sleepiness >= 2 &&
+      !(p.dream.shopBoughtCounts?.dream_wake) &&
+      (p.dream.sleepiness <= 5 || enemy.hp <= wakeDmg + 8)
+    ) {
+      buyDreamShopCard(match, pid, 'dream_wake');
+    }
+  }
+
   const judgeSlot = p.trait === 'judgement' ? p.judgement.currentSlot : null;
-  const pool = [...p.hand];
+  const pool = [...p.hand, ...(p.dream?.shopHand || [])];
 
   // Score each card in hand so AI picks the best 4 or 5 cards
   const targetPalace = (() => {
@@ -3647,6 +4558,23 @@ function aiBuildPlacement(match, pid) {
     if (id === 'time_flaw') score += 5.0;
     if (id === 'armor_break' || id === 'shackle') score += 2.2;
     if (id === 'purify') score += enemy.hand.some((c) => ['armor_break', 'shackle', 'time_flaw'].includes(c.cardId)) ? 3.0 : 0.8;
+
+    // 夢貘一 priorities
+    if (id === 'dream_wake') score += 14.0;
+    if (id === 'dream_nuke') score += 11.5;
+    if (id === 'dream_sleep') score += 9.5;
+    if (id === 'dream_big_heal') score += p.hp < p.maxHp - 10 ? 11.0 : 4.5;
+    if (p.trait === 'dream') {
+      if (p.dream.stage === 'awake') {
+        if (id === 'guard' || id === 'dodge' || id === 'element_shield') score += 2.2;
+        if (id === 'heal') score += 2.0;
+      } else if (p.dream.stage === 'sleep') {
+        if (id === 'element_shield' || id === 'heal') score += 4.5;
+      } else if (p.dream.stage === 'deep_sleep') {
+        if (p.dream.branch === 'power' && card.dreamWalk && id === 'basic_slash') score += 8.5;
+        if (id === 'element_shield' || id === 'heal') score += 2.8;
+      }
+    }
 
     // 月華一 priorities
     if (p.trait === 'moon') {
@@ -3691,11 +4619,28 @@ function aiBuildPlacement(match, pid) {
 
   scored.sort((a, b) => b.score - a.score);
   const needCount = judgeSlot !== null ? 4 : 5;
-  const chosen = scored.slice(0, needCount).map((s) => s.card);
+  // Ensure at most 1 dream_wake (Slot 5 only) is picked
+  const chosen = [];
+  let pickedDreamWake = false;
+  for (const s of scored) {
+    if (chosen.length >= needCount) break;
+    if (s.card.cardId === 'dream_wake') {
+      if (pickedDreamWake || judgeSlot === 4) continue;
+      pickedDreamWake = true;
+    }
+    chosen.push(s.card);
+  }
 
   // Order chosen cards tactically into open slots
-  const openSlotIndices = [0, 1, 2, 3, 4].filter((i) => i !== judgeSlot);
   const slots = new Array(5).fill(null);
+
+  // Place 《夢，該醒了》 strictly in Slot 5 (index 4)
+  const dreamWakeIdx = chosen.findIndex((c) => c.cardId === 'dream_wake');
+  if (dreamWakeIdx !== -1) {
+    slots[4] = { card: chosen.splice(dreamWakeIdx, 1)[0] };
+  }
+
+  const openSlotIndices = [0, 1, 2, 3, 4].filter((i) => i !== judgeSlot && !slots[i]);
 
   // Place Judgement card on judgeSlot first
   if (judgeSlot !== null && p.judgement.derivedHand.length === 3) {
@@ -3969,19 +4914,31 @@ const sfx = new SketchnoteAudio();
 function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
   // Defense-in-depth: during Phase 2 placement, NEVER let opponent see a shrunk 5-card hand
   let visibleHand = player.hand;
+  let visibleShopHand = player.dream?.shopHand || [];
   if (!isSelf && viewerMatch.phase === 'placement') {
     const locked = viewerMatch.placements?.[player.id];
     if (Array.isArray(locked) && locked.length > 0) {
       const byUid = new Map(player.hand.map((c) => [c.uid, c]));
+      const shopByUid = new Map(visibleShopHand.map((c) => [c.uid, c]));
       let restoredAny = false;
+      let restoredShopAny = false;
       for (const o of locked) {
-        if (o?.card && !o.card.cardId.startsWith('judge_') && !byUid.has(o.card.uid)) {
+        if (!o?.card) continue;
+        if (o.card.cardId.startsWith('dream_')) {
+          if (!shopByUid.has(o.card.uid)) {
+            shopByUid.set(o.card.uid, o.card);
+            restoredShopAny = true;
+          }
+        } else if (!o.card.cardId.startsWith('judge_') && !byUid.has(o.card.uid)) {
           byUid.set(o.card.uid, o.card);
           restoredAny = true;
         }
       }
       if (restoredAny) {
         visibleHand = Array.from(byUid.values()).sort((a, b) => a.uid.localeCompare(b.uid));
+      }
+      if (restoredShopAny) {
+        visibleShopHand = Array.from(shopByUid.values()).sort((a, b) => a.uid.localeCompare(b.uid));
       }
     }
   }
@@ -3991,10 +4948,11 @@ function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     name: player.name,
     isAI: false,
     trait: player.trait,
+    deckList: player.deckList || {}, // Complete initial 60-card config ONLY (never remaining undrawn cards!)
     hp: player.hp,
     baseMaxHp: player.baseMaxHp,
     maxHp: player.maxHp,
-    deck: new Array(player.deck.length).fill(null), // hide deck draw order
+    deck: new Array(player.deck.length).fill(null), // STRICTLY hide remaining undrawn deck cards & order
     hand: visibleHand, // 10-card hand is ALWAYS OPEN/PUBLIC per rules (never leaked by placement)
     discard: player.discard,
     enchant: player.enchant,
@@ -4006,6 +4964,23 @@ function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     constellation: player.constellation,
     chronos: player.chronos,
     virtueSin: player.virtueSin,
+    dream: player.dream
+      ? {
+          stage: player.dream.stage,
+          branch: player.dream.branch,
+          sleepiness: player.dream.sleepiness,
+          remnant: player.dream.remnant,
+          drowsyTurns: player.dream.drowsyTurns,
+          nextEnemyAtkMinus2: player.dream.nextEnemyAtkMinus2,
+          shopHand: visibleShopHand, // Purchased shop card types are PUBLIC per v1.2 rules
+          shopBoughtCounts: player.dream.shopBoughtCounts || {},
+          hideSlot: isSelf ? player.dream.hideSlot : null, // STRICTLY hidden from opponent!
+          hideActive: player.dream.hideSlot !== null,
+          disturb: player.dream.disturb,
+          radiations: player.dream.radiations || [],
+          dazeTurns: player.dream.dazeTurns || 0,
+        }
+      : null,
     judgement: {
       prestige: player.judgement.prestige,
       authority: player.judgement.authority,
@@ -4071,6 +5046,7 @@ function sanitizeClientSlotOrders(match, pid, rawSlots) {
   const validCards = new Map();
   for (const c of p.hand) validCards.set(c.uid, c);
   for (const c of p.judgement.derivedHand) validCards.set(c.uid, c);
+  for (const c of p.dream?.shopHand || []) validCards.set(c.uid, c);
 
   const clean = [];
   for (let i = 0; i < 5; i++) {
@@ -4617,6 +5593,17 @@ class FirebaseRoomClient {
       return;
     }
 
+    if (type === 'dream_buy_card') {
+      const res = buyDreamShopCard(match, pid, msg.cardId, msg.hideSlot);
+      if (!res.ok) {
+        await this.hostSendToastTo(pid, res.error || '商店購買失敗');
+        return;
+      }
+      await this.hostBroadcastSfx('cardPlace');
+      await this.hostSyncToFirebase(res.message);
+      return;
+    }
+
     if (type === 'submit_placement') {
       if (match.phase !== 'placement') return;
       if (match.placements[pid]) {
@@ -5134,6 +6121,40 @@ function getIconSvg(name, size = 28) {
       <path d="M20 6 L32 11 V21 C32 28.5 26.5 32.5 20 35 C13.5 32.5 8 28.5 8 21 V11 L20 6 Z" fill="#FFCD28" stroke="#1E1E22" stroke-width="2.2" stroke-linejoin="round"/>
       <path d="M20 12 L22.2 17.8 L28 20 L22.2 22.2 L20 28 L17.8 22.2 L12 20 L17.8 17.8 Z" fill="#FBFAF6" stroke="#1E1E22" stroke-width="1.7" stroke-linejoin="round"/>
     </svg>`,
+    dream: `<svg ${s}>
+      <path d="M10 26 C7 26 6 22 8.5 20 C8 15.5 12 12 16.8 13 C19.2 9.5 25.5 9.8 27.5 14 C31.5 14.5 33.5 18 32 21.8 C33.5 24.8 31 27.5 27.5 27.5 H11.5 C10.8 27.5 10.3 26.8 10 26 Z" fill="#EFEBF7" stroke="#1E1E22" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M14 21 C15.2 22.5 17 22.5 18.2 21 M22 21 C23.2 22.5 25 22.5 26.2 21" stroke="#1E1E22" stroke-width="1.9" stroke-linecap="round"/>
+      <path d="M26 7 H31 L26 12 H31" stroke="#FFCD28" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M26 7 H31 L26 12 H31" stroke="#1E1E22" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
+    dream_hide: `<svg ${s}>
+      <rect x="8" y="13" width="24" height="19" rx="4" fill="#EFEBF7" stroke="#1E1E22" stroke-width="2.1"/>
+      <path d="M8 20 H32" stroke="#1E1E22" stroke-width="1.8" stroke-dasharray="3 2"/>
+      <circle cx="15.5" cy="17" r="2.2" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.5"/>
+      <circle cx="24.5" cy="17" r="2.2" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.5"/>
+      <text x="17" y="30" font-size="11" font-weight="700" fill="#1E1E22">?</text>
+    </svg>`,
+    dream_wake: `<svg ${s}>
+      <circle cx="20" cy="21" r="10.5" fill="#FFCD28" stroke="#1E1E22" stroke-width="2.1"/>
+      <path d="M20 6 V9 M9 10 L11.5 12.5 M31 10 L28.5 12.5" stroke="#1E1E22" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M13 21 C15.5 17 24.5 17 27 21 C24.5 25 15.5 25 13 21 Z" fill="#FBFAF6" stroke="#1E1E22" stroke-width="1.8"/>
+      <circle cx="20" cy="21" r="2.4" fill="#C84B31"/>
+    </svg>`,
+    dream_big_heal: `<svg ${s}>
+      <path d="M20 33.5 C11.5 27 7.5 22 7.5 16 C7.5 11.5 11 8.5 15 8.5 C17.5 8.5 19.2 10 20 11.8 C20.8 10 22.5 8.5 25 8.5 C29 8.5 32.5 11.5 32.5 16 C32.5 22 28.5 27 20 33.5 Z" fill="#FFCD28" fill-opacity="0.65" stroke="#1E1E22" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M20 14 V25 M14.5 19.5 H25.5" stroke="#3B7A57" stroke-width="3.2" stroke-linecap="round"/>
+    </svg>`,
+    dream_nuke: `<svg ${s}>
+      <path d="M10 18 C10 11 14.5 7 20 7 C25.5 7 30 11 30 18 C30 21 26.5 22 23.5 22 H16.5 C13.5 22 10 21 10 18 Z" fill="#FCEAE6" stroke="#1E1E22" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M16.5 22 L15 32 H25 L23.5 22" fill="#EBF5E6" stroke="#1E1E22" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M10 32 H30" stroke="#1E1E22" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="20" cy="14" r="3" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.5"/>
+    </svg>`,
+    dream_sleep: `<svg ${s}>
+      <circle cx="20" cy="20" r="12" fill="#EFEBF7" stroke="#1E1E22" stroke-width="2.1"/>
+      <path d="M20 20 C20 16.5 24 16.5 24 20 C24 24.5 16 25 15 20 C14 14 23 12 26.5 16" stroke="#5A467A" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+      <path d="M27 7 H33 L27 13 H33" stroke="#1E1E22" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
     cards: `<svg ${s}>
       <rect x="8" y="10" width="15" height="21" rx="2.5" transform="rotate(-8 8 10)" fill="#D6D6DC" stroke="#1E1E22" stroke-width="2"/>
       <rect x="16" y="9" width="15" height="21" rx="2.5" transform="rotate(6 16 9)" fill="#FFCD28" stroke="#1E1E22" stroke-width="2"/>
@@ -5219,6 +6240,9 @@ const ui = {
 
   // Modals
   deckEditorPid: null, // 'p1' | 'p2' | 'remote' | null
+  viewDeckPid: null, // 'p1' | 'p2' | null (in-match initial 60-card decklist viewer)
+  dreamShopPid: null, // 'p1' | 'p2' | null (《夢裡什麼都有商店》)
+  dreamHideSlotDraft: 0, // 0..4 secret slot selection draft for 《你猜我在哪》
   slotModal: null, // { pid, slotIdx } | null
   rulesModal: false,
   rulesTab: 'base',
@@ -5458,7 +6482,7 @@ function getUsedCardUids(pid) {
 function findHandCardByUid(pid, uid) {
   if (!ui.match || !uid) return null;
   const p = ui.match.players[pid];
-  return [...p.hand, ...p.judgement.derivedHand].find((c) => c.uid === uid) || null;
+  return [...p.hand, ...p.judgement.derivedHand, ...(p.dream?.shopHand || [])].find((c) => c.uid === uid) || null;
 }
 
 function canPlaceCardInSlot(pid, card, slotIdx) {
@@ -5472,6 +6496,9 @@ function canPlaceCardInSlot(pid, card, slotIdx) {
   }
   if (judgeSlot === slotIdx) {
     return { ok: false, reason: `第 ${slotIdx + 1} 格為審判格，請放審判牌（有罪／無罪／不予評價）` };
+  }
+  if (card.cardId === 'dream_wake' && slotIdx !== 4) {
+    return { ok: false, reason: '《夢，該醒了》僅能配置於第 5 格（本輪最後一個行動）' };
   }
   return { ok: true };
 }
@@ -5724,7 +6751,7 @@ function renderTopbar() {
         }
       </div>
       <div class="topbar-right">
-        <span style="font-size:0.74rem;color:var(--ink-soft);font-family:var(--font-num);font-weight:700;">v1.5</span>
+        <span style="font-size:0.74rem;color:var(--ink-soft);font-family:var(--font-num);font-weight:700;">v1.6</span>
         <button class="btn btn-sm" data-action="open-rules">📖 規則速查表</button>
         <button class="btn btn-sm" data-action="toggle-mute">${ui.muted ? '🔇 靜音' : '🔊 音效'}</button>
         ${
@@ -5991,7 +7018,7 @@ function renderLobby() {
         <div class="lobby-hero-title">
           <span class="hl-circle">1 vs 1</span>
           <h1><span class="hl-yellow">心理博弈卡牌對戰</span></h1>
-          <p class="lobby-hero-sub">完整實作《基礎規則 v1.2》與五大專屬特性：《月華一》《審判一》《星宿一》《時序一》《善惡一》</p>
+          <p class="lobby-hero-sub">完整實作《基礎規則 v1.3》與六大專屬特性：《月華一》《審判一》《星宿一》《時序一》《善惡一》《夢貘一》v1.2</p>
         </div>
         ${getIconSvg('playerRight', 64)}
       </div>
@@ -6052,7 +7079,7 @@ function renderTraitResources(p, pid, isSelfActive) {
         ? `額外 <strong>+${st * 2} 火傷</strong>（下次劍招基礎總計 ${3 + st * 2} 火傷）`
         : p.enchant.element === 'water'
           ? `額外 <strong>+${st} 水傷並回復 ${st} 血</strong>（下次劍招基礎總計 ${3 + st} 水傷）`
-          : `額外 <strong>+${st} 雷傷</strong>（下次劍招基礎總計 ${3 + st} 雷傷）`;
+          : `額外 <strong>+${st} 雷傷</strong>（下次劍招基礎總計 ${3 + st} 雷傷；若敵同格《閃避》判定失敗額外固定 <strong>+2 雷傷</strong>）`;
     addChip('yellow', `✨ ${el.short}附魔 ×${st}`, {
       icon: p.enchant.element,
       title: `${el.name}附魔（×${st} 層）`,
@@ -6143,12 +7170,41 @@ function renderTraitResources(p, pid, isSelfActive) {
     });
   }
   if (p.chronos.timeFlawTurns > 0) {
-    addChip('blue', `⏱️ 時隙破綻 +3 (${p.chronos.timeFlawTurns})`, {
+    addChip('blue', `⏱️ 時隙破綻 +4 (${p.chronos.timeFlawTurns})`, {
       icon: 'time_flaw',
       title: `時隙破綻（剩餘 ${p.chronos.timeFlawTurns} 階段）`,
       badge: '易傷',
-      body: '承受攻擊傷害（含敵方【攻擊．因】對快照還債結算）固定 <strong>+3 點</strong>，計算於百分比減傷／增傷之前。',
+      body: '承受攻擊傷害（含敵方【攻擊．因】對快照還債結算）固定 <strong>+4 點</strong>，計算於【因果閉環】增傷與敵方百分比減傷／增傷之前。',
       extra: '不影響《攻擊．果》本身與間接非攻擊傷害。',
+    });
+  }
+  if (p.dream?.disturb > 0) {
+    addChip('purple', `💢 擾夢 ×${p.dream.disturb}`, {
+      icon: 'dream',
+      title: `擾夢（${p.dream.disturb} 層）`,
+      badge: '夢貘減益',
+      body: `放大對手【夢貘一】退場終結技與收頭技傷害：<br/>• 《起床氣》：10 + 2×${p.dream.disturb} = <strong>${10 + 2 * p.dream.disturb} 暗傷</strong><br/>• 《夢醒時分》：15 + 2×${p.dream.disturb} = <strong>${15 + 2 * p.dream.disturb} 暗傷</strong><br/>• 《夢，該醒了》：額外 <strong>+${2 * p.dream.disturb} 暗傷</strong>`,
+      extra: '上述技能結算後將清空全部【擾夢】。',
+    });
+  }
+  if (p.dream?.radiations?.length > 0) {
+    const cnt = p.dream.radiations.length;
+    const remList = p.dream.radiations.map((r) => `${r.remainingTurns}格`).join('、');
+    addChip('red', `☢️ 輻射 ×${cnt} (-${cnt * 3}/格)`, {
+      icon: 'dream_nuke',
+      title: `核彈【輻射】（共 ${cnt} 層獨立計時）`,
+      badge: '不可淨化',
+      body: `每次行動格開始時，每層承受 <strong>3 點毒屬性傷害</strong>（目前下格跳毒 <strong>${cnt * 3} 傷</strong>），並各倒數 1 行動。<br/>各層剩餘時間：<strong>${remList}</strong>`,
+      extra: '不屬於敵方本體傷害、不可被《淨化》消除、亦不被毒《屬性盾》阻擋。',
+    });
+  }
+  if (p.dream?.dazeTurns > 0) {
+    addChip('purple', `😵 迷離 (${p.dream.dazeTurns}格)`, {
+      icon: 'dream_sleep',
+      title: `迷離狀態（剩餘 ${p.dream.dazeTurns} 行動）`,
+      badge: '45% 干擾',
+      body: '生效期間打出非特性衍生之一般手牌時，有 <strong>45% 固定機率直接無效化</strong>（進入棄牌堆，不觸發攻防與輔助效果）。',
+      extra: '審判衍生牌、《無敵》與夢境商店牌等特性衍生牌不受【迷離】無效化。',
     });
   }
   if (p.chronos.soulBar > 0) {
@@ -6394,11 +7450,13 @@ function renderTraitResources(p, pid, isSelfActive) {
   // === 時序一 Resources ===
   if (p.trait === 'chronos') {
     const ch = p.chronos;
-    addChip('blue', `⏳ 閉環 ${ch.causeLoop}${ch.causeLoop >= 6 ? ' (15格)' : '/6'}`, {
+    const loopPct = ch.causeLoop * 4;
+    addChip('blue', `⏳ 閉環 ${ch.causeLoop} (+${loopPct}%${ch.causeLoop >= 6 ? ' · 15格' : ''})`, {
       icon: 'hourglass',
-      title: `因果閉環（目前 ${ch.causeLoop} 層）`,
+      title: `因果閉環（目前 ${ch.causeLoop} 層 · 最終攻擊 +${loopPct}%）`,
       badge: ch.causeLoop >= 6 ? '15 格延長中' : '時序資源',
-      body: '以非物理（附魔）《基礎劍招》還債時 +1 層。<br/>• 達 <strong>6 層（嚴格 >5）</strong>時，後續新獲得的攻擊債期限延長為 <strong>15 行動</strong>。<br/>• 敵已有 2 個時間標記時，可耗 1 層覆蓋舊快照。',
+      body: `以非物理（附魔）《基礎劍招》還債時 +1 層。<br/>• <strong>最終增傷（無上限）</strong>：每層使攻擊傷害（含還債快照結算）提高 <strong>+4%</strong>（目前 ×${(1 + 0.04 * ch.causeLoop).toFixed(2)}，計於【時隙破綻】+4 之後、敵方減傷之前）。<br/>• <strong>延長債期</strong>：達 6 層（嚴格 >5）時，新獲得攻擊債延長為 <strong>15 行動</strong>；也可耗 1 層覆蓋舊時間標記。`,
+      wide: true,
     });
     if (ch.debts.length === 0) {
       addChip('green', '✓ 無因果債務', {
@@ -6535,6 +7593,93 @@ function renderTraitResources(p, pid, isSelfActive) {
     }
   }
 
+  // === 夢貘一 Resources ===
+  if (p.trait === 'dream' && p.dream) {
+    const dm = p.dream;
+    const branchNames = { power: '力大無窮', wish: '心想事成', chaos: '邏輯崩壞' };
+    const stageLabel =
+      dm.stage === 'awake'
+        ? '☀️ 清醒期'
+        : dm.stage === 'sleep'
+          ? '😴【睡眠】'
+          : `🌈【深眠．${branchNames[dm.branch] || ''}】`;
+    const stageBody =
+      dm.stage === 'awake'
+        ? '• 任一格結算後最終血量 ≥ 結算前（無損）→ <strong>+1【睡意】</strong>。<br/>• 格末達 <strong>8 層【睡意】</strong>立即進入【睡眠】！'
+        : dm.stage === 'sleep'
+          ? '• <strong>強化《屬性盾》</strong>：成功擋 35% 反彈 +3 睡意；受非指定本體傷耗 1 睡意回 50%（保底 3 血）；空盾使敵下次攻擊 -2。<br/>• <strong>強化《治療》</strong>：未受攻回 5 血 +3 睡意；受攻回 2 血並牌面 -1 睡意。<br/>• 格末無損 +1 睡意；受本體傷淨損血 -1 睡意並給敵 +1【擾夢】。<br/>• 達 <strong>22 層</strong>進【深度休眠】；歸零退出並發動《起床氣》！'
+          : dm.branch === 'power'
+            ? '• 繼承強化盾療（不疊睡意）。受 ≤5 本體傷減 1；受 >5 本體傷淨損血扣 2 睡意、敵 +1 擾夢、反彈 2 暗傷。<br/>• 全攻擊牌帶【夢遊】：耗 4 睡意將《基礎劍招》轉為 <strong>《夢影交纏》</strong>（max(10, 20 − ⌊睡意/2⌋) 暗傷、無視暗盾、<strong>保留既有附魔</strong>）。<br/>• 睡意 <4 打【夢遊】劍招：正常打劍招並將剩餘睡意轉【殘夢】，格末發動 <strong>《夢醒時分》</strong>（15+2×擾夢；≥2 殘夢返還 5 睡意且無睡意朦朧）！'
+            : dm.branch === 'wish'
+              ? '• 繼承強化盾療（不疊睡意）。受 >5 本體傷淨損血扣 2 睡意、敵 +1 擾夢、自回 1 血（≤2 睡意直接退出發動《起床氣》）。<br/>• 出牌階段開啟 <strong>《夢裡什麼都有商店》</strong> 購買 5 種衍生牌（未使用牌輪末銷毀返 ⌈50%⌉ 睡意）。<br/>• ⚠ 若輪末【睡意】為 0 層，將強制無《起床氣》退場、清空敵【擾夢】並吃滿 3 行動【睡意朦朧】！'
+              : '• 繼承強化盾療（不疊睡意）。每格開始自動耗 1 睡意回 <strong>2.5 血</strong>；受敵攻（每格 1 次）耗 1 睡意減 3 傷並附加 <strong>+2【擾夢】</strong>。<br/>• 每輪鎖定後、第 1 格前有 <strong>30% 觸發時間錯配</strong>：重排雙方一般手牌（審判格／時序果牌留原格），自獲 +2【殘夢】、敵受 8 暗傷 +2【擾夢】、支付 5 睡意（不足直接清空於第 1 格前發動《起床氣》）。';
+
+    addChip(dm.stage === 'deep_sleep' ? 'purple' : dm.stage === 'sleep' ? 'blue' : 'yellow', stageLabel, {
+      icon: 'dream',
+      title: `夢貘睡眠階段：${stageLabel}`,
+      badge: dm.stage === 'deep_sleep' ? '美夢時刻' : dm.stage === 'sleep' ? '一階強化' : '蓄眠中',
+      body: stageBody,
+      wide: true,
+    });
+
+    const nextEntangle = Math.max(10, 20 - Math.floor(dm.sleepiness / 2));
+    addChip('yellow', `💤 睡意 ${dm.sleepiness}${dm.stage === 'awake' ? '/8' : dm.stage === 'sleep' ? '/22' : ''}`, {
+      icon: 'dream',
+      title: `睡意資源（目前 ${dm.sleepiness} 層）`,
+      badge: '夢貘核心',
+      body:
+        dm.stage === 'deep_sleep' && dm.branch === 'power'
+          ? `【力大無窮】期間每次【夢遊】劍招消耗 4 層。<br/>若此刻打出【夢遊】劍招：${dm.sleepiness >= 4 ? `轉為《夢影交纏》造成 <strong>${nextEntangle} 點穿暗盾暗傷</strong>` : `不足 4 層，將轉為 ${dm.sleepiness}【殘夢】並觸發<strong>《夢醒時分》</strong>`}。`
+          : '• 達 8 層進【睡眠】、達 22 層進【深度休眠】。<br/>• 處於【深度休眠】時無法再自然累積睡意（僅商店未使用牌退費可返還）。',
+    });
+
+    if (dm.remnant > 0) {
+      addChip('purple', `✨ 殘夢 ×${dm.remnant}`, {
+        icon: 'dream',
+        title: `殘夢（${dm.remnant} 層）`,
+        badge: '退眠增益',
+        body: `• 發動《起床氣》時每層縮短 1 行動【睡意朦朧】（目前可減至 <strong>${Math.max(0, 3 - dm.remnant)} 行動</strong>）。<br/>• 發動《夢醒時分》時若持有 ≥2 層，退出後立即返還 <strong>5 層【睡意】</strong>！`,
+      });
+    }
+    if (dm.stage === 'awake' && dm.drowsyTurns > 0) {
+      addChip('red', `😪 睡意朦朧 (${dm.drowsyTurns}格)`, {
+        icon: 'dream_sleep',
+        title: `睡意朦朧（剩餘 ${dm.drowsyTurns} 行動）`,
+        badge: '醒後狀態',
+        body: '僅於【清醒期】生效：自身攻擊傷害 <strong>-1 點</strong>（最低 0），同時打出基礎《閃避》時最終閃避率 <strong>+20%</strong>（上限 100%）。',
+      });
+    }
+    if (dm.nextEnemyAtkMinus2) {
+      addChip('blue', '🛡️ 空盾減傷 (-2)', {
+        icon: 'element_shield',
+        title: '強化《屬性盾》空盾效果',
+        badge: '待觸發',
+        body: '使敵方下一次攻擊牌造成的傷害固定降低 <strong>2 點</strong>（最低降至 0）。',
+      });
+    }
+    if (dm.hideSlot !== null || dm.hideActive) {
+      const showSlot = dm.hideSlot !== null && (isSelfActive || ui.mode === 'sandbox');
+      addChip('purple', showSlot ? `🫣 躲藏於第 ${dm.hideSlot + 1} 格` : '🫣 躲藏中（格位隱藏）', {
+        icon: 'dream_hide',
+        title: '《你猜我在哪》生效中',
+        badge: '持續至輪末',
+        body: showSlot
+          ? `你秘密躲藏於 <strong>第 ${dm.hideSlot + 1} 格</strong>：其餘 4 格受敵方本體傷歸 0；第 ${dm.hideSlot + 1} 格受敵方本體傷 <strong>×2.5 倍</strong>（不受當格效果影響之攻擊維持 1 倍）。`
+          : '對手本輪已發動《你猜我在哪》秘密躲藏於第 1～5 格其中一格：未選格本體傷歸 0，抓中該格本體傷 ×2.5 倍！',
+      });
+    }
+    if (
+      dm.stage === 'deep_sleep' &&
+      dm.branch === 'wish' &&
+      (isSelfActive || ui.mode === 'sandbox') &&
+      ui.match.phase === 'placement'
+    ) {
+      chips.push(
+        `<button class="btn btn-xs btn-primary" data-action="open-dream-shop" data-pid="${pid}">🛍️ 夢裡什麼都有商店 (${dm.sleepiness} 睡意)</button>`
+      );
+    }
+  }
+
   return chips.join('');
 }
 
@@ -6550,6 +7695,8 @@ function renderCardHtml(card, opts = {}) {
     markHtml = `<span class="card-mark-tag ${card.vsMark}">${card.vsMark === 'justice' ? '☀ 正義' : '⚔ 殺戮'}</span>`;
   } else if (card.causeMark) {
     markHtml = `<span class="card-mark-tag cause">${card.causeMark === 'attack' ? '因．攻' : '因．防'}</span>`;
+  } else if (card.dreamWalk) {
+    markHtml = `<span class="card-mark-tag dreamwalk">💤 夢遊</span>`;
   }
 
   return `
@@ -6558,7 +7705,8 @@ function renderCardHtml(card, opts = {}) {
          data-note-card="${card.cardId}"
          ${card.mansionMark ? `data-note-mansion="${card.mansionMark}"` : ''}
          ${card.vsMark ? `data-note-vs="${card.vsMark}"` : ''}
-         ${card.causeMark ? `data-note-cause="${card.causeMark}"` : ''}>
+         ${card.causeMark ? `data-note-cause="${card.causeMark}"` : ''}
+         ${card.dreamWalk ? `data-note-dreamwalk="1"` : ''}>
       <div class="card-cat-bar ${def.category}"></div>
       ${getIconSvg(def.icon, compact ? 24 : 28)}
       <div class="card-title">${def.name}</div>
@@ -6593,6 +7741,7 @@ function renderPlayerHud(pid, isTop) {
 
   const handCards = p.hand;
   const derivedCards = isEditingThis && p.judgement.derivedHand.length > 0 ? p.judgement.derivedHand : [];
+  const shopCards = p.dream?.shopHand || []; // Purchased shop cards are PUBLIC to both players!
   const selectedCard = isEditingThis && ui.selectedCardUid ? findHandCardByUid(pid, ui.selectedCardUid) : null;
 
   const remoteConnBadge =
@@ -6647,8 +7796,9 @@ function renderPlayerHud(pid, isTop) {
           </div>
         </div>
         <div class="deck-counters">
-          <span class="deck-pill">牌庫 ${p.deck.length}</span>
+          <span class="deck-pill clickable" data-action="open-view-deck" data-pid="${pid}" title="查看完整初始 60 張牌組">牌庫 ${p.deck.length}</span>
           <span class="deck-pill">棄牌 ${p.discard.length}</span>
+          <button class="btn btn-xs" data-action="open-view-deck" data-pid="${pid}">📋 查看牌組</button>
         </div>
       </div>
 
@@ -6657,15 +7807,15 @@ function renderPlayerHud(pid, isTop) {
       </div>
 
       ${
-        handCards.length > 0 || derivedCards.length > 0
+        handCards.length > 0 || derivedCards.length > 0 || shopCards.length > 0
           ? `
         <div>
           <div class="hand-label">
-            <span>${getIconSvg('eye', 16)} ${isTop ? '對手公開明牌手牌' : '我方公開明牌手牌'}（${handCards.length} 張${derivedCards.length ? ` ＋ 3 張審判牌` : ''}）</span>
+            <span>${getIconSvg('eye', 16)} ${isTop ? '對手公開明牌手牌' : '我方公開明牌手牌'}（${handCards.length} 張${derivedCards.length ? ` ＋ 3 張審判牌` : ''}${shopCards.length ? ` ＋ ${shopCards.length} 張商店牌` : ''}）</span>
             ${
               isEditingThis
                 ? selectedCard
-                  ? `<span class="hl-yellow" style="color:var(--ink);">已選《${CARDS[selectedCard.cardId].name}》→ 請點擊上方任意行動格放入（點牌取消）</span>`
+                  ? `<span class="hl-yellow" style="color:var(--ink);">已選《${CARDS[selectedCard.cardId].name}》→ 請點擊上方任意${selectedCard.cardId === 'dream_wake' ? '第 5 行動格' : '行動格'}放入（點牌取消）</span>`
                   : `<span style="color:var(--ink);">點擊卡牌選擇後，再點選要放入的行動格</span>`
                 : ''
             }
@@ -6678,6 +7828,18 @@ function renderPlayerHud(pid, isTop) {
                   used: usedUids.has(c.uid),
                   selected: isEditingThis && ui.selectedCardUid === c.uid,
                   compact: false,
+                  pid,
+                  derived: true,
+                })
+              )
+              .join('')}
+            ${shopCards
+              .map((c) =>
+                renderCardHtml(c, {
+                  playable: isEditingThis,
+                  used: usedUids.has(c.uid),
+                  selected: isEditingThis && ui.selectedCardUid === c.uid,
+                  compact: isTop && !isEditingThis,
                   pid,
                   derived: true,
                 })
@@ -6778,6 +7940,9 @@ function renderSlotBox(pid, slotIdx) {
   if (order.card.vsMark) {
     tags.push(`<span class="slot-mini-tag ${order.card.vsMark === 'slaughter' ? 'red' : ''}">${order.card.vsMark === 'justice' ? '正義' : '殺戮'}</span>`);
   }
+  if (order.card.dreamWalk) {
+    tags.push(`<span class="slot-mini-tag purple">夢遊</span>`);
+  }
 
   const noteExtras = [];
   if (order.shieldElement) noteExtras.push(`鎖定防守：${ELEMENTS[order.shieldElement].name}盾`);
@@ -6793,6 +7958,7 @@ function renderSlotBox(pid, slotIdx) {
          ${order.card.mansionMark ? `data-note-mansion="${order.card.mansionMark}"` : ''}
          ${order.card.vsMark ? `data-note-vs="${order.card.vsMark}"` : ''}
          ${order.card.causeMark ? `data-note-cause="${order.card.causeMark}"` : ''}
+         ${order.card.dreamWalk ? `data-note-dreamwalk="1"` : ''}
          ${noteExtras.length ? `data-note-extra="${noteExtras.join('｜').replace(/"/g, '&quot;')}"` : ''}
          ${isEditing ? `data-note-hint="${holdingCard ? '點擊替換此格卡牌' : '點擊修改設定或退回手牌'}"` : ''}>
       ${getIconSvg(def.icon, 28)}
@@ -7301,6 +8467,146 @@ function renderDeckEditorModal() {
   `;
 }
 
+function renderViewDeckModal() {
+  if (!ui.viewDeckPid || !ui.match) return '';
+  const p = ui.match.players[ui.viewDeckPid];
+  if (!p) return '';
+  const traitDef = TRAITS[p.trait] || TRAITS.none;
+  // STRICT PRIVACY RULE: Display ONLY the static initial 60-card deckList — NEVER p.deck (remaining undrawn cards)!
+  const list = p.deckList || PRESET_DECKS[p.trait] || {};
+  const entries = Object.keys(CARDS)
+    .filter((cid) => (list[cid] || 0) > 0)
+    .map((cid) => ({ card: CARDS[cid], count: list[cid] }));
+  const totalCount = entries.reduce((sum, e) => sum + e.count, 0);
+
+  return `
+    <div class="modal-backdrop">
+      <div class="sketch-box taped modal-card wide">
+        <div class="modal-head">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            ${getIconSvg(traitDef.badgeIcon, 30)}
+            <div>
+              <strong style="font-size:1.12rem;">📋 ${p.name} 完整初始牌組配置（${traitDef.name}）</strong>
+              <div style="font-size:0.8rem;color:var(--ink-soft);">共 <strong>${totalCount} 張</strong>｜滑鼠移至卡牌名稱可查看便利貼說明</div>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-sm" data-action="close-view-deck">✕ 關閉</button>
+        </div>
+
+        <div style="padding:8px 12px;background:#FFF9E0;border:1.8px dashed var(--ink);border-radius:8px;font-size:0.82rem;margin-bottom:12px;">
+          🔒 <strong>公平資訊原則：</strong>此處僅顯示 <strong>${p.name}</strong> 開局完整的 <strong>60 張初始配置</strong>，不會揭露牌庫目前剩餘的未抽卡牌或抽牌順序。
+          ${
+            p.trait === 'virtue_sin' && p.virtueSin?.state === 'heaven_lord'
+              ? '<div style="margin-top:4px;color:var(--blue);font-weight:700;">※ 提示：該玩家已晉升【天界之主】，目前牌庫與棄牌堆中的《防禦》均已轉化為《無敵》。</div>'
+              : ''
+          }
+        </div>
+
+        <div class="deck-editor-list">
+          ${entries
+            .map(
+              ({ card, count }) => `
+            <div class="deck-row" data-note-card="${card.id}" style="cursor:help;">
+              <div class="deck-row-info">
+                ${getIconSvg(card.icon, 24)}
+                <div>
+                  <div style="font-weight:700;font-size:0.9rem;">《${card.name}》</div>
+                  <div style="font-size:0.72rem;color:var(--ink-soft);">${CATEGORY_LABELS[card.category] || '卡牌'}${!card.isBase ? ' · 特性專屬' : ''}</div>
+                </div>
+              </div>
+              <span class="chip yellow" style="font-family:var(--font-num);font-size:0.92rem;">× ${count} 張</span>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderDreamShopModal() {
+  if (!ui.dreamShopPid || !ui.match) return '';
+  const pid = ui.dreamShopPid;
+  const p = ui.match.players[pid];
+  if (!p || p.trait !== 'dream' || p.dream.stage !== 'deep_sleep' || p.dream.branch !== 'wish') {
+    return '';
+  }
+  const dm = p.dream;
+
+  return `
+    <div class="modal-backdrop">
+      <div class="sketch-box taped modal-card wide">
+        <div class="modal-head">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            ${getIconSvg('dream', 32)}
+            <div>
+              <strong style="font-size:1.15rem;">🛍️《夢裡什麼都有商店》（${p.name}）</strong>
+              <div style="font-size:0.84rem;font-weight:700;color:var(--purple);">
+                目前持有【睡意】：<span class="hl-yellow">${dm.sleepiness} 層</span>
+                ${dm.sleepiness === 0 ? ' <span style="color:var(--red);">⚠ 輪末若仍為 0 層將觸發懲罰退場！</span>' : ''}
+              </div>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-sm" data-action="close-dream-shop">✓ 完成選購</button>
+        </div>
+
+        <div style="padding:8px 12px;background:var(--purple-soft);border:1.8px dashed var(--ink);border-radius:8px;font-size:0.8rem;margin-bottom:12px;">
+          💡 購買之技能牌種類將<strong>立即公開</strong>予敵方（《你猜我在哪》之躲藏格位為<strong>隱藏資訊</strong>）。本輪未使用之商店牌將於輪末銷毀並返還 <strong>⌈50%⌉ 原價【睡意】</strong>。
+        </div>
+
+        <div class="dream-shop-grid">
+          ${DREAM_SHOP_ITEMS.map((item) => {
+            const def = CARDS[item.cardId];
+            const bought = dm.shopBoughtCounts?.[item.cardId] || 0;
+            const soldOut = bought >= item.maxPerRound;
+            const cantAfford = dm.sleepiness < item.price;
+            const disabled = soldOut || cantAfford;
+            return `
+              <div class="dream-shop-item" data-note-card="${item.cardId}">
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                  ${getIconSvg(def.icon, 28)}
+                  <div style="flex:1;">
+                    <div style="font-weight:700;font-size:0.95rem;">《${def.name}》</div>
+                    <div style="font-size:0.74rem;color:var(--ink-soft);">
+                      ${item.maxPerRound === 1 ? '本輪限購 1 次' : '可重複購買'}
+                      ${item.slot5Only ? ' · <strong>限第 5 格</strong>' : ''}
+                      ${item.instant ? ' · 0 行動即時生效' : ` · 未用返 ${item.refund50} 睡意`}
+                    </div>
+                  </div>
+                  <span class="chip yellow">💤 ${item.price} 睡意</span>
+                </div>
+                <div style="font-size:0.78rem;line-height:1.4;color:var(--ink);margin-bottom:8px;">${def.shortDesc}</div>
+                ${
+                  item.cardId === 'dream_hide'
+                    ? `
+                  <div style="margin-bottom:8px;">
+                    <div style="font-size:0.76rem;font-weight:700;margin-bottom:4px;">秘密選定躲藏格位（未選格免本體傷／選定格 ×2.5）：</div>
+                    <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                      ${[0, 1, 2, 3, 4]
+                        .map(
+                          (s) =>
+                            `<button class="btn btn-xs ${ui.dreamHideSlotDraft === s ? 'btn-primary' : ''}" data-action="dream-set-hide-slot" data-slot="${s}" ${soldOut ? 'disabled' : ''}>第 ${s + 1} 格</button>`
+                        )
+                        .join('')}
+                    </div>
+                  </div>
+                `
+                    : ''
+                }
+                <button class="btn btn-sm ${disabled ? '' : 'btn-primary'}" style="width:100%;"
+                        data-action="dream-buy-item" data-pid="${pid}" data-card="${item.cardId}" ${disabled ? 'disabled' : ''}>
+                  ${soldOut ? '✓ 本輪已達限購' : cantAfford ? `睡意不足（需 ${item.price}）` : item.cardId === 'dream_hide' ? `購牌並躲藏於第 ${ui.dreamHideSlotDraft + 1} 格 (-${item.price})` : `購買加入手牌 (-${item.price} 睡意)`}
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderHotseatCurtain() {
   if (!ui.hotseatCurtain) return '';
   return `
@@ -7318,36 +8624,37 @@ function renderHotseatCurtain() {
 function renderRulesModal() {
   if (!ui.rulesModal) return '';
   const tabs = [
-    { id: 'base', label: '基礎規則 v1.2' },
-    { id: 'moon', label: '月華一 v1.1' },
-    { id: 'judgement', label: '審判一 v1.1' },
-    { id: 'constellation', label: '星宿一 v1.1' },
-    { id: 'chronos', label: '時序一 v1.0' },
-    { id: 'virtue_sin', label: '善惡一 v1.1' },
+    { id: 'base', label: '基礎規則 v1.3' },
+    { id: 'moon', label: '月華一 v1.2' },
+    { id: 'judgement', label: '審判一 v1.2' },
+    { id: 'constellation', label: '星宿一 v1.2' },
+    { id: 'chronos', label: '時序一 v1.2' },
+    { id: 'virtue_sin', label: '善惡一 v1.2' },
+    { id: 'dream', label: '夢貘一 v1.2' },
   ];
 
   const bodies = {
     base: `
-      <p><strong>核心流程：</strong>雙方各 100 血、60 張牌庫（基礎牌上限 15 張）。每輪抽 <strong>10 張公開明牌</strong> → 秘密排入 <strong>1～5 號行動格</strong> → 同時翻開逐格結算 → 其餘 5 張進棄牌堆。先降至 ≤ 0 血落敗；打滿 60 輪比剩餘血量。</p>
+      <p><strong>核心流程（v1.3）：</strong>雙方各 100 血、60 張牌庫（基礎牌上限 15 張）。每輪抽 <strong>10 張公開明牌</strong> → 秘密排入 <strong>1～5 號行動格</strong> → 同時翻開逐格結算 → 其餘 5 張進棄牌堆。先降至 ≤ 0 血落敗；打滿 60 輪比剩餘血量。</p>
       <table>
         <tr><th>卡牌</th><th>效果重點</th></tr>
-        <tr><td>基礎劍招</td><td>3 物理傷；若帶有附魔則消耗全部層數轉為該屬性（火 +2/層、水 +1/層且回 1 血、雷 +1/層）。</td></tr>
-        <tr><td>防禦／閃避／屬性盾</td><td>防禦 100% 擋物理；閃避 50% 全免；屬性盾 100% 擋鎖定元素並反彈 10%（允許小數）。</td></tr>
+        <tr><td>基礎劍招 ＋ 三系附魔</td><td>3 物理傷；消耗附魔轉屬性並疊加（火 +2/層、水 +1/層且回 1 血、<strong>雷 +1/層，且敵當格《閃避》判定失敗時額外固定 +2 雷傷</strong>）。</td></tr>
+        <tr><td>防禦／閃避／屬性盾</td><td>防禦 100% 擋物理；閃避 50% 全免；屬性盾（支援火/水/雷/暗/木/風/冰/毒）100% 擋鎖定元素並反彈 10%（允許小數）。</td></tr>
         <tr><td>治療／破甲／禁錮／淨化</td><td>治療回 2（本格受 ≥1 傷只回 1，先補血再判死）；破甲/禁錮使敵下格防禦/閃避失效；淨化抵抗同格負面效果。</td></tr>
       </table>
     `,
     moon: `
-      <p><strong>天象與月相：</strong>每輪獨立判定 80%【夜幕】（5 格各抽 60% 新月／30% 弦月／10% 滿月）或 20%【白晝】。</p>
+      <p><strong>天象與月相（v1.2）：</strong>每輪獨立判定 80%【夜幕】（5 格各抽 60% 新月／30% 弦月／10% 滿月）或 20%【白晝】。</p>
       <table>
         <tr><th>月相</th><th>固定基礎倍率</th><th>暗傷抗閃避</th><th>格末自動《蓄能》</th><th>特殊效果</th></tr>
         <tr><td>新月</td><td>×1.1</td><td>10%</td><td>0 月</td><td>《蝕月禁典》每耗 1 月 +1 傷並降閃 1%</td></tr>
         <tr><td>弦月</td><td>×1.2</td><td>20%</td><td>+1 月</td><td>《蝕月禁典》每耗 1 月 +2 傷並削實傷 10% 上限</td></tr>
         <tr><td>滿月</td><td>×1.6</td><td>40%</td><td>+3 月</td><td>暗傷無視暗盾；《蝕月》每耗 1 月 +3 傷，≥31 月無法閃避</td></tr>
       </table>
-      <p><strong>專屬牌：</strong>《夜幕降臨》（耗 1 月：白晝轉夜幕＋本輪閃避 ×1.3）、《月相強化》（耗 2 月升格下格；原滿月再耗 2 月無效化敵下格）、《蝕月禁典》（耗盡全部月，0 月基礎 2、≥1 月基礎 3）。</p>
+      <p><strong>專屬牌：</strong>《夜幕降臨》（耗 1 月：白晝轉夜幕＋本輪閃避 ×1.3）、《月相強化》（耗 2 月升格下格；原滿月再耗 2 月無效化敵下格）、《蝕月禁典》（耗盡全部月，0 月基礎 2、≥1 月基礎 3）。附魔疊層與雷劍抓閃避 +2 均不吃月相倍率。</p>
     `,
     judgement: `
-      <p><strong>提前宣告：</strong>每輪開局宣告「下一輪」審判格與隱藏主題（禁止攻擊／禁止治療），第 2 輪起獲得「有罪／無罪／不予評價」三張衍生牌。</p>
+      <p><strong>提前宣告（v1.2）：</strong>每輪開局宣告「下一輪」審判格與隱藏主題（禁止攻擊／禁止治療），第 2 輪起獲得「有罪／無罪／不予評價」三張衍生牌。</p>
       <ul>
         <li><strong>禁止攻擊猜中：</strong>+1【威望】（3 層觸發【權威】清空不公）＋無效敵攻擊＋《神罰．制裁》（4+3n，權威 ×1.2）；猜錯耗【權威】或 +1【不公】（3 層【不義】清威望並給敵 1【輿論】）。</li>
         <li><strong>禁止治療（無不公懲罰）：</strong>抓中有罪回 5 血＋無效敵回血＋《神罰．詛咒》（5 傷並永久 -5 上限）；無罪猜中回 4 血；其餘回 3 血。</li>
@@ -7355,7 +8662,7 @@ function renderRulesModal() {
       </ul>
     `,
     constellation: `
-      <p><strong>56 雙印記與方案 B：</strong>開局 60 張牌中 56 張永久附帶二十八宿印記（僅當前宮位標記生效）。集齊七宿依序觸發：進宮《四靈》 → 本宮升級《天靈》 → 他宮發動雙屬性【跨宮合擊】（皆清空全部標記）。</p>
+      <p><strong>56 雙印記與方案 B（v1.2）：</strong>開局 60 張牌中 56 張永久附帶二十八宿印記（僅當前宮位標記生效）。集齊七宿依序觸發：進宮《四靈》 → 本宮升級《天靈》 → 他宮發動雙屬性【跨宮合擊】（皆清空全部標記）。</p>
       <ul>
         <li><strong>東宮青龍（木→風）：</strong>物轉木、控場延長 2 格、10 木觸發《四海回春》（+20 上限、回 10 血、返 1 木）、風傷吸血 20%。</li>
         <li><strong>北宮玄武（水→冰）：</strong>物轉水、玄武受擊減傷疊水、防禦擋水且回 1 血、冰傷命中凍結敵方下一行動。</li>
@@ -7364,18 +8671,33 @@ function renderRulesModal() {
       </ul>
     `,
     chronos: `
-      <p><strong>零隨機借貸精算：</strong>每輪 0 行動附掛《攻擊．果》（自訂屬性與整數 X，扣血轉【靈魂血條】與【負血】免死，拍下【時間標記】快照）與《防禦．果》（100% 擋傷，1 比 1 債務）。</p>
+      <p><strong>零隨機借貸精算（v1.2）：</strong>每輪 0 行動附掛《攻擊．果》（自訂屬性與整數 X，扣血轉【靈魂血條】與【負血】免死，拍下【時間標記】快照）與《防禦．果》（100% 擋傷，1 比 1 債務）。</p>
       <ul>
-        <li><strong>還債與閉環：</strong>用【因】劍招對快照結算（無條件捨去）抵銷債務與靈魂血條；非物理還債 +1【因果閉環】，達 6 層後續新攻擊債延至 15 格。</li>
-        <li><strong>1 血鎖血規則：</strong>尚有未還清攻擊債時，非還債傷害至多使敵方剩 1 血。</li>
-        <li><strong>違約懲罰：</strong>攻擊債到期永久扣 <code>2 × 剩餘層數</code> 最大血量並使敵回血；防禦債到期扣 <code>max(2, 2D)</code> 最大血量。</li>
+        <li><strong>《時隙破綻》+4 易傷：</strong>對敵方附加【時隙破綻】，受攻擊傷害（含還債快照結算）固定 <strong>+4 點</strong>（計於閉環增傷與敵方百分比之前）。</li>
+        <li><strong>【因果閉環】+4%/層（無上限）：</strong>非物理還債 +1 層；每層使我方攻擊傷害（含還債快照結算）提高 <strong>+4%</strong>；達 6 層後續新攻擊債延至 15 格。</li>
+        <li><strong>1 血鎖血與違約：</strong>尚有未還清攻擊債時非還債傷至多留 1 血；攻擊債違約扣 <code>2 × 剩餘層數</code> 上限並使敵回血；防禦債違約扣 <code>max(2, 2D)</code> 上限。</li>
       </ul>
     `,
     virtue_sin: `
-      <p><strong>開局 105 血雙軌成長：</strong>全牌庫貼【正義／殺戮】標記，狀態切換即時重洗牌庫與棄牌堆。</p>
+      <p><strong>開局 105 血雙軌成長（v1.2）：</strong>全牌庫貼【正義／殺戮】標記，狀態切換即時重洗牌庫與棄牌堆。</p>
       <ul>
         <li><strong>善線（聖人 20 功德 → 天界之主 40 功德）：</strong>打正義牌附 2 光傷，格擋疊敵【超渡】（-2%/層）。晉升天界之主將《防禦》轉為《無敵》（功德 ≥11 耗 10 免疫一切手牌傷害並疊【天威】），4 天威可宣告【天傾】（基礎 +3k、最終 ×2、溢層回血＋掛【分影】）並帶一次【奪捨】復活。聖人誤打殺戮有【墮化】風險。</li>
         <li><strong>惡線（惡魔 20 罪孽 → 魔界之主 45 血池）：</strong>掉血與打殺戮疊【血池】（每 10 層 +1 傷，被擋削上限疊【祭品】降敵閃避）。達 45 層可展開【魔界之門】每 15 層召喚 1 隻永久駐場魔物（噬魂犬／骷髏／魔將／無相影魔／焚世骨龍）。</li>
+      </ul>
+    `,
+    dream: `
+      <p><strong>三階段蓄眠架構（v1.2，60 張純基礎牌）：</strong>以單格最終血量與結算前比較（無損 +1【睡意】），行動結束即時檢定：<strong>8 層進【睡眠】</strong>、<strong>22 層進【深度休眠】</strong>（繼承強化盾療但停止自然疊睡意）。</p>
+      <ul>
+        <li><strong>強化《屬性盾》：</strong>擋指定屬性反彈 <strong>35%</strong> 並 +3 睡意（深眠不疊）；受非指定本體傷耗 1 睡意回 <strong>50%（保底 3 血）</strong>（0 睡意回 2 血）；空盾使敵下次攻擊牌 <strong>-2 傷</strong>。</li>
+        <li><strong>強化《治療》：</strong>未受敵攻回 <strong>5 血 +3 睡意</strong>；受敵攻回 <strong>2 血</strong>並牌面 -1 睡意（與睡眠淨損血 -1 並存）。</li>
+        <li><strong>三大美夢分支：</strong>
+          <ul>
+            <li><strong>【力大無窮】(35%)</strong>：全攻擊牌帶【夢遊】，耗 4 睡意將劍招轉為穿暗盾《夢影交纏》（max(10, 20−⌊睡意/2⌋) 暗傷、<strong>保留附魔</strong>）；睡意 &lt;4 觸發《夢醒時分》（15+2×擾夢，≥2 殘夢返 5 睡意）。</li>
+            <li><strong>【心想事成】(30%)</strong>：展開《夢裡什麼都有商店》（你猜我在哪 8／核彈 6／去睡覺 5／大回血 4／夢該醒了 2 限第 5 格；未用牌輪末返 ⌈50%⌉ 睡意；輪末 0 睡意懲罰退場）。</li>
+            <li><strong>【邏輯崩壞】(35%)</strong>：每格耗 1 睡意回 2.5 血、受攻耗 1 睡意減 3 傷＋2 擾夢；30% 機率於鎖定後觸發<strong>時間錯配</strong>重排雙方一般牌（審判格／果牌留原格）並打 8 暗傷＋2 擾夢＋2 殘夢（耗 5 睡意）。</li>
+          </ul>
+        </li>
+        <li><strong>《起床氣》與【睡意朦朧】：</strong>退眠直傷 <code>10 + 2×擾夢</code>（無視當格防閃盾），陷入 <code>max(0, 3−殘夢)</code> 格【睡意朦朧】（清醒期攻擊 -1、閃避 +20%）。</li>
       </ul>
     `,
   };
@@ -7421,6 +8743,8 @@ function render(opts = {}) {
     ${renderTopbar()}
     ${ui.screen === 'lobby' ? renderLobby() : renderBattle()}
     ${renderDeckEditorModal()}
+    ${renderViewDeckModal()}
+    ${renderDreamShopModal()}
     ${renderJudgementDeclareModal()}
     ${renderSlotConfigModal()}
     ${renderHotseatCurtain()}
@@ -7545,6 +8869,11 @@ function showStickyNoteForTarget(targetEl, clientX, clientY) {
           : '<div><strong>⏳ 【防禦．因】標記</strong>：可切換還債模式 1 比 1 抵銷防禦債務</div>'
       );
     }
+    if (targetEl.dataset.noteDreamwalk) {
+      extras.push(
+        '<div><strong>💤 【夢遊】標記（力大無窮）</strong>：睡意 ≥4 耗 4 層轉為穿暗盾《夢影交纏》（保留附魔）；睡意 &lt;4 正常打劍招並於格末發動《夢醒時分》</div>'
+      );
+    }
     if (targetEl.dataset.noteExtra) {
       for (const line of targetEl.dataset.noteExtra.split('｜')) {
         extras.push(`<div>📌 ${line}</div>`);
@@ -7659,6 +8988,37 @@ appEl.addEventListener('click', (e) => {
   } else if (action === 'open-deck') {
     ui.deckEditorPid = btn.dataset.pid;
     render();
+  } else if (action === 'open-view-deck') {
+    ui.viewDeckPid = btn.dataset.pid;
+    render({ resetModalScroll: true });
+  } else if (action === 'close-view-deck') {
+    ui.viewDeckPid = null;
+    render();
+  } else if (action === 'open-dream-shop') {
+    ui.dreamShopPid = btn.dataset.pid;
+    render({ resetModalScroll: true });
+  } else if (action === 'close-dream-shop') {
+    ui.dreamShopPid = null;
+    render();
+  } else if (action === 'dream-set-hide-slot') {
+    ui.dreamHideSlotDraft = Number(btn.dataset.slot);
+    render();
+  } else if (action === 'dream-buy-item') {
+    const pid = btn.dataset.pid;
+    const cid = btn.dataset.card;
+    const hideSlot = cid === 'dream_hide' ? ui.dreamHideSlotDraft : null;
+    if (isRemoteBattle()) {
+      remoteClient.send({ type: 'dream_buy_card', cardId: cid, hideSlot });
+    } else {
+      const res = buyDreamShopCard(ui.match, pid, cid, hideSlot);
+      if (!res.ok) {
+        showToast(res.error);
+      } else {
+        sfx.cardPlace();
+        showToast(res.message);
+      }
+      render();
+    }
   } else if (action === 'close-deck') {
     const wasRemote = ui.deckEditorPid === 'remote';
     ui.deckEditorPid = null;
@@ -7864,7 +9224,9 @@ appEl.addEventListener('click', (e) => {
         p.constellation.fourSymbols.metal += 5;
         p.constellation.fourSymbols.fire += 5;
       } else if (p.trait === 'chronos') p.chronos.causeLoop += 2;
-      else if (p.trait === 'virtue_sin') {
+      else if (p.trait === 'dream') {
+        p.dream.sleepiness += 6;
+      } else if (p.trait === 'virtue_sin') {
         p.virtueSin.merit += 10;
         p.virtueSin.sin += 10;
         if (p.virtueSin.state === 'demon') p.virtueSin.bloodPool += 25;

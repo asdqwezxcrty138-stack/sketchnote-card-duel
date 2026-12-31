@@ -78,6 +78,12 @@ async function run() {
   assert.equal(m1Start.match.players.p2.hand.length, 10); // Open hand visible to Alice!
   assert.equal(m2Start.match.players.p1.hand.length, 10); // Open hand visible to Bob!
 
+  // Verify initial 60-card deckList is publicly inspectable, while remaining undrawn deck cards are STRICTLY null/hidden!
+  const p2DeckTotal = Object.values(m1Start.match.players.p2.deckList).reduce((a, b) => a + b, 0);
+  assert.equal(p2DeckTotal, 60);
+  assert.equal(m1Start.match.players.p2.deck.length, 50);
+  assert.equal(m1Start.match.players.p2.deck.every((x) => x === null), true);
+
   // 4. Bob declares next round judgement secretly
   c2.sendJson({ type: 'declare_judgement', slotIndex: 2, theme: 'forbid_heal' });
   const m1Decl = await c1.nextMsg((m) => m.type === 'room_state' && m.match.phase === 'placement');

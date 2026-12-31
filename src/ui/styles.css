@@ -462,7 +462,9 @@ button, input, select {
 
 .deck-counters {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 0.8rem;
   color: var(--ink-soft);
 }
@@ -471,6 +473,14 @@ button, input, select {
   border: 1.5px solid var(--ink);
   border-radius: 8px;
   background: var(--paper);
+}
+.deck-pill.clickable {
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.1s ease;
+}
+.deck-pill.clickable:hover {
+  background: #FFF6C8;
+  transform: translateY(-1px);
 }
 
 /* Trait Resource Strip & Status Chips */
@@ -614,6 +624,7 @@ button, input, select {
 .card-mark-tag.slaughter { background: var(--red-soft); color: var(--red); }
 .card-mark-tag.cause { background: var(--blue-soft); color: var(--blue); }
 .card-mark-tag.mansion { background: var(--green-soft); color: var(--ink); }
+.card-mark-tag.dreamwalk { background: var(--purple-soft); color: var(--purple); }
 
 /* ========== CENTER 5-SLOT ARENA ========== */
 .clash-board {
@@ -1000,6 +1011,7 @@ button, input, select {
 .log-item.chronos { border-left-color: var(--blue); background: #F2F7FB; }
 .log-item.virtue { border-left-color: var(--yellow-deep); background: #FFFDF0; }
 .log-item.demon { border-left-color: var(--red); background: #FCF2F0; }
+.log-item.dream { border-left-color: var(--purple); background: #F5F0FA; }
 .log-item.revive { border-left-color: var(--yellow-deep); background: #FFF4B8; font-weight: 700; }
 .log-item.system { border-left-color: var(--ink); background: var(--yellow); font-weight: 700; }
 
@@ -1128,6 +1140,26 @@ button, input, select {
 }
 .rules-body th {
   background: var(--yellow-soft);
+}
+
+/* Dream Shop Modal */
+.dream-shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.dream-shop-item {
+  padding: 12px 13px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 2.5px 2.5px 0 var(--marker-shadow);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.dream-shop-item:hover {
+  background: #FFFDF4;
 }
 
 /* Sandbox cheat bar */

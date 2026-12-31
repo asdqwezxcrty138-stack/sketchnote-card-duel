@@ -622,9 +622,24 @@ button, input, select {
 }
 .card-mark-tag.justice { background: #FFF5C2; color: #7A5600; }
 .card-mark-tag.slaughter { background: var(--red-soft); color: var(--red); }
+.card-mark-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  margin-top: auto;
+}
 .card-mark-tag.cause { background: var(--blue-soft); color: var(--blue); }
 .card-mark-tag.mansion { background: var(--green-soft); color: var(--ink); }
 .card-mark-tag.dreamwalk { background: var(--purple-soft); color: var(--purple); }
+.card-mark-tag.ow-mirror { background: #ECEAF4; color: #3D3460; }
+.card-mark-tag.ow-define { background: var(--green-soft); color: #24573B; }
+.card-mark-tag.ow-chaos { background: var(--blue-soft); color: #1E5075; }
+.card-mark-tag.polluted { background: #2D2B36; color: #FFCD28; }
+.game-card.is-polluted {
+  box-shadow: 3px 3px 0 rgba(90, 70, 122, 0.55);
+  background: #FAF8FE;
+}
 
 /* ========== CENTER 5-SLOT ARENA ========== */
 .clash-board {
@@ -671,6 +686,18 @@ button, input, select {
 .slot-column.judge-slot {
   border-color: var(--yellow-deep);
   background: rgba(255, 205, 40, 0.14);
+}
+.slot-column.maze-slot {
+  border-color: var(--purple);
+  background: rgba(90, 70, 122, 0.12);
+}
+.ow-domain-banner {
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border: 2.2px solid var(--ink);
+  border-radius: 10px;
+  background: linear-gradient(135deg, #F5F0FA 0%, #FFF9E0 100%);
+  box-shadow: 3px 3px 0 var(--marker-shadow);
 }
 
 .slot-num {
@@ -1012,6 +1039,7 @@ button, input, select {
 .log-item.virtue { border-left-color: var(--yellow-deep); background: #FFFDF0; }
 .log-item.demon { border-left-color: var(--red); background: #FCF2F0; }
 .log-item.dream { border-left-color: var(--purple); background: #F5F0FA; }
+.log-item.otherworld { border-left-color: #4E7A3B; background: #F2F8EE; }
 .log-item.revive { border-left-color: var(--yellow-deep); background: #FFF4B8; font-weight: 700; }
 .log-item.system { border-left-color: var(--ink); background: var(--yellow); font-weight: 700; }
 

@@ -163,6 +163,25 @@ export function getIconSvg(name, size = 28) {
       <path d="M20 20 C20 16.5 24 16.5 24 20 C24 24.5 16 25 15 20 C14 14 23 12 26.5 16" stroke="#5A467A" stroke-width="2.2" stroke-linecap="round" fill="none"/>
       <path d="M27 7 H33 L27 13 H33" stroke="#1E1E22" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>`,
+    otherworld: `<svg ${s}>
+      <path d="M20 6 L33 20 L20 34 L7 20 Z" fill="#EFEBF7" stroke="#1E1E22" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M12 20 C15 15 25 15 28 20 C25 25 15 25 12 20 Z" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.9" stroke-linejoin="round"/>
+      <ellipse cx="20" cy="20" rx="2.2" ry="4.2" fill="#1E1E22"/>
+      <path d="M8 9 L12 13 M32 9 L28 13 M8 31 L12 27 M32 31 L28 27" stroke="#5A467A" stroke-width="2" stroke-linecap="round"/>
+    </svg>`,
+    pollution_spread: `<svg ${s}>
+      <circle cx="20" cy="21" r="11" fill="#EBF5E6" stroke="#1E1E22" stroke-width="2.1"/>
+      <circle cx="15" cy="18" r="2.8" fill="#5A467A" stroke="#1E1E22" stroke-width="1.5"/>
+      <circle cx="25" cy="18" r="2.4" fill="#4E7A3B" stroke="#1E1E22" stroke-width="1.5"/>
+      <circle cx="20" cy="25" r="3" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.5"/>
+      <path d="M20 6 V10 M11 9 L14 12 M29 9 L26 12" stroke="#4E7A3B" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>`,
+    end_is_near: `<svg ${s}>
+      <circle cx="20" cy="20" r="12.5" fill="#FCEAE6" stroke="#1E1E22" stroke-width="2.1"/>
+      <path d="M20 9 L17 20 L23 20 L19 31" stroke="#FFCD28" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M20 9 L17 20 L23 20 L19 31" stroke="#C84B31" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M10 13 L14 16 M30 27 L26 24" stroke="#1E1E22" stroke-width="2" stroke-linecap="round"/>
+    </svg>`,
     cards: `<svg ${s}>
       <rect x="8" y="10" width="15" height="21" rx="2.5" transform="rotate(-8 8 10)" fill="#D6D6DC" stroke="#1E1E22" stroke-width="2"/>
       <rect x="16" y="9" width="15" height="21" rx="2.5" transform="rotate(6 16 9)" fill="#FFCD28" stroke="#1E1E22" stroke-width="2"/>

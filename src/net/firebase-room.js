@@ -5,6 +5,7 @@ import { PRESET_DECKS, TRAITS, validateDeckCounts } from '../data/cards.js';
 import { createMatchState } from '../engine/state.js';
 import {
   buyDreamShopCard,
+  chooseOtherworldDomain,
   declareNextJudgement,
   resolveAllRemainingSlots,
   startNewRound,
@@ -424,6 +425,17 @@ export class FirebaseRoomClient {
         await this.hostSendToastTo(pid, '審判宣告無效');
         return;
       }
+      await this.hostSyncToFirebase();
+      return;
+    }
+
+    if (type === 'choose_otherworld_domain') {
+      const ok = chooseOtherworldDomain(match, pid, msg.domainType);
+      if (!ok) {
+        await this.hostSendToastTo(pid, '異界空間選擇無效');
+        return;
+      }
+      await this.hostBroadcastSfx('victory');
       await this.hostSyncToFirebase();
       return;
     }

@@ -1,6 +1,12 @@
 import { CARDS, DREAM_SHOP_ITEMS, MOON_PHASES } from '../data/cards.js';
-import { cleanNum, drawCards, fmtNum, genUid, rollMoonRound } from './state.js';
-import { openDemonGate, resolveSlot, triggerChaosTimeDesyncIfNeeded } from './resolver.js';
+import { cleanNum, drawCards, fmtNum, genUid, rollMoonRound, shuffleInPlace } from './state.js';
+import {
+  activateOtherworldDomain,
+  getOtherworldDomainCandidates,
+  openDemonGate,
+  resolveSlot,
+  triggerChaosTimeDesyncIfNeeded,
+} from './resolver.js';
 
 export function startNewRound(match) {
   if (match.phase === 'finished') return;
@@ -8,6 +14,10 @@ export function startNewRound(match) {
   match.currentSlotIndex = 0;
   match.slotReports = [];
   match.placements = { p1: null, p2: null };
+  match.owRoundTracker = {
+    p1: { pollutedPlayed: 0, playedDeckCards: [] },
+    p2: { pollutedPlayed: 0, playedDeckCards: [] },
+  };
 
   const roundLogs = [];
 
@@ -58,18 +68,72 @@ export function startNewRound(match) {
       }
     }
 
-    // Draw 10 open hand cards
-    p.hand = [];
-    drawCards(p, 10, match.rng);
+    // Draw up to 10 open hand cards (preserving any enemy retained 【汙染】 cards!)
+    const needDraw = Math.max(0, 10 - p.hand.length);
+    if (needDraw > 0) {
+      drawCards(p, needDraw, match.rng);
+    }
   }
 
   match.roundStartLogs = roundLogs;
+
+  // 異界一 v1.1: Check Condition 2 (Desperate Lock from last round) first, then Condition 1 (Enemy 10-card full polluted hand)
+  if (!match.otherworldDomain && !match.pendingOtherworldChoice) {
+    for (const pid of ['p1', 'p2']) {
+      const p = match.players[pid];
+      if (p.trait === 'otherworld' && p.otherworld.pendingDesperateLock) {
+        const cands = getOtherworldDomainCandidates(p);
+        if (cands.length === 1) {
+          activateOtherworldDomain(match, pid, cands[0], 'desperate');
+          break;
+        } else if (cands.length > 1) {
+          match.pendingOtherworldChoice = { ownerPid: pid, trigger: 'desperate', candidates: cands };
+          match.phase = 'choose_otherworld';
+          return;
+        }
+      }
+    }
+  }
+  if (!match.otherworldDomain && !match.pendingOtherworldChoice) {
+    for (const pid of ['p1', 'p2']) {
+      const p = match.players[pid];
+      const opp = match.players[pid === 'p1' ? 'p2' : 'p1'];
+      if (
+        p.trait === 'otherworld' &&
+        !p.otherworld.domainUsed &&
+        opp.hand.length === 10 &&
+        opp.hand.every((c) => c.polluted)
+      ) {
+        const cands = getOtherworldDomainCandidates(p);
+        if (cands.length === 1) {
+          activateOtherworldDomain(match, pid, cands[0], 'full_hand');
+          break;
+        } else if (cands.length > 1) {
+          match.pendingOtherworldChoice = { ownerPid: pid, trigger: 'full_hand', candidates: cands };
+          match.phase = 'choose_otherworld';
+          return;
+        }
+      }
+    }
+  }
 
   // Check if any player needs to declare NEXT round's judgement domain (審判一)
   const needsJudgementDeclare = ['p1', 'p2'].some(
     (pid) => match.players[pid].trait === 'judgement' && match.players[pid].judgement.nextSlot === null
   );
   match.phase = needsJudgementDeclare ? 'declare_judgement' : 'placement';
+}
+
+export function chooseOtherworldDomain(match, pid, domainType) {
+  const pending = match.pendingOtherworldChoice;
+  if (!pending || pending.ownerPid !== pid) return false;
+  if (!pending.candidates.includes(domainType)) return false;
+  activateOtherworldDomain(match, pid, domainType, pending.trigger);
+  const needsJudgementDeclare = ['p1', 'p2'].some(
+    (id) => match.players[id].trait === 'judgement' && match.players[id].judgement.nextSlot === null
+  );
+  match.phase = needsJudgementDeclare ? 'declare_judgement' : 'placement';
+  return true;
 }
 
 export function declareNextJudgement(match, pid, slotIndex, theme) {
@@ -243,10 +307,67 @@ export function finalizeRound(match) {
   for (const pid of ['p1', 'p2']) {
     const p = match.players[pid];
     const opp = match.players[pid === 'p1' ? 'p2' : 'p1'];
-    // Remaining unplayed hand cards move to discard
+
+    // 異界一 v1.1: Outside 【異界空間】, apply Pollution Transmission (3->1, 4->2, 5->3)
+    if (!match.otherworldDomain && p.trait === 'otherworld' && match.owRoundTracker) {
+      const playedPolluted = match.owRoundTracker[pid]?.pollutedPlayed || 0;
+      const transmitCount = playedPolluted >= 5 ? 3 : playedPolluted === 4 ? 2 : playedPolluted === 3 ? 1 : 0;
+      if (transmitCount > 0) {
+        const oppPlayed = [...(match.owRoundTracker[opp.id]?.playedDeckCards || [])];
+        shuffleInPlace(oppPlayed, match.rng);
+        const targets = oppPlayed.slice(0, Math.min(transmitCount, oppPlayed.length));
+        for (const tc of targets) {
+          tc.polluted = true;
+          tc.pollutedBy = pid;
+        }
+        if (targets.length > 0) {
+          lastReportLogs.push({
+            kind: 'otherworld',
+            text: `${p.name} 本輪打出 ${playedPolluted} 張【汙染】牌，傳染使 ${opp.name} ${targets.length} 張打出牌附著【汙染】（${targets.map((c) => `《${CARDS[c.cardId]?.name || c.cardId}》`).join('、')}）`,
+          });
+        }
+      }
+    }
+
+    // Remaining unplayed hand cards destination:
     if (p.hand.length > 0) {
-      p.discard.push(...p.hand);
-      p.hand = [];
+      if (!match.otherworldDomain && p.trait === 'otherworld') {
+        // 異界一: Unplayed hand cards get 【汙染】 and reshuffle straight back into deck!
+        for (const c of p.hand) {
+          if (!c.polluted) {
+            c.polluted = true;
+            c.pollutedBy = pid;
+          }
+        }
+        p.deck.push(...p.hand);
+        shuffleInPlace(p.deck, match.rng);
+        lastReportLogs.push({
+          kind: 'otherworld',
+          text: `${p.name} 未打出的 ${p.hand.length} 張手牌全數附著【汙染】並重洗回牌庫（牌庫 ${p.deck.length} 張）`,
+        });
+        p.hand = [];
+      } else if (!match.otherworldDomain) {
+        // Enemy of 異界一: Unplayed 【汙染】 cards STAY in hand! Non-polluted go to discard.
+        const retained = [];
+        for (const c of p.hand) {
+          if (c.polluted) {
+            retained.push(c);
+          } else {
+            p.discard.push(c);
+          }
+        }
+        if (retained.length > 0) {
+          lastReportLogs.push({
+            kind: 'otherworld',
+            text: `${p.name} 未打出的 ${retained.length} 張【汙染】手牌滯留手牌中（下輪補抽至滿 10 張）`,
+          });
+        }
+        p.hand = retained;
+      } else {
+        // Inside 【異界空間】: normal discard
+        p.discard.push(...p.hand);
+        p.hand = [];
+      }
     }
     p.judgement.derivedHand = [];
 

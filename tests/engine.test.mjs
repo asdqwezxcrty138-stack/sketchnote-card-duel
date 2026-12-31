@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createMatchState, genUid, setDreamWalkOnAllAttackCards, syncMaxHp } from '../src/engine/state.js';
-import { openDemonGate, resolveSlot } from '../src/engine/resolver.js';
+import { activateOtherworldDomain, openDemonGate, resolveSlot } from '../src/engine/resolver.js';
 import {
   buyDreamShopCard,
+  chooseOtherworldDomain,
   finalizeRound,
   startNewRound,
   submitPlacement,
@@ -799,6 +800,208 @@ test('Dream v1.2 Ex4: Chaos 30% Time Desync keeps Chronos attackFruit on Slot 1,
   assert.equal(m.players.p1.dream.sleepiness, 0);
   assert.equal(m.players.p1.dream.remnant, 0);
   assert.equal(m.players.p1.dream.drowsyTurns, 1); // 3 - 2 remnant = 1!
+});
+
+console.log('=== 8. 異界一 v1.1 ===');
+
+test('Otherworld v1.1 Ex1: 60-card 20/20/20 color split, 5 polluted played transmits 3 (not 4), unplayed reshuffle polluted back to deck, enemy polluted stays in hand', () => {
+  const m = createMatchState({ p1Trait: 'otherworld', p2Trait: 'none' });
+  const cCounts = { mirror: 0, define: 0, chaos: 0 };
+  for (const c of m.players.p1.deck) cCounts[c.owColor]++;
+  assert.deepEqual(cCounts, { mirror: 20, define: 20, chaos: 20 });
+
+  startNewRound(m);
+  // Give P1 5 polluted cards (2 with mirror) to play, and 5 unpolluted (3 with mirror) held back
+  for (let i = 0; i < 5; i++) {
+    m.players.p1.hand[i].polluted = true;
+    m.players.p1.hand[i].pollutedBy = 'p1';
+    m.players.p1.hand[i].owColor = i < 2 ? 'mirror' : null;
+  }
+  for (let i = 5; i < 10; i++) {
+    m.players.p1.hand[i].polluted = false;
+    m.players.p1.hand[i].owColor = i < 8 ? 'mirror' : 'define';
+  }
+  // Mark 2 of P2's unplayed cards as already polluted to verify enemy hand retention!
+  m.players.p2.hand[8].polluted = true;
+  m.players.p2.hand[9].polluted = true;
+  const p1DeckBefore = m.players.p1.deck.length;
+
+  const s1 = m.players.p1.hand.slice(0, 5).map((card) => ({ card, shieldElement: 'fire' }));
+  const s2 = m.players.p2.hand.slice(0, 5).map((card) => ({ card, shieldElement: 'fire' }));
+  submitPlacement(m, 'p1', s1);
+  submitPlacement(m, 'p2', s2);
+  resolveAllRemainingSlots(m);
+
+  // 2 mirror evolutions converted
+  assert.equal(m.players.p1.otherworld.mirror, 2);
+  // 5 polluted played -> transmits exactly 3 to P2's played cards in discard!
+  const p2PollutedInDiscard = m.players.p2.discard.filter((c) => c.polluted).length;
+  assert.equal(p2PollutedInDiscard, 3);
+  // P1's 5 unplayed cards reshuffled back into P1's deck with polluted=true
+  assert.equal(m.players.p1.deck.length, p1DeckBefore + 5);
+  assert.equal(m.players.p1.hand.length, 0);
+  // P2's 2 unplayed polluted cards stayed in P2's hand!
+  assert.equal(m.players.p2.hand.length, 2);
+  assert.equal(m.players.p2.hand.every((c) => c.polluted), true);
+  // Next round P2 draws 8 to reach 10 total
+  startNewRound(m);
+  assert.equal(m.players.p2.hand.length, 10);
+});
+
+test('Otherworld v1.1 Ex2: Mirror 15 stacks (30% DR cap + 3 shadows), Round 10 +2 resentment, floor-1 transfer & >=20 double execution (96 dark)', () => {
+  // rng 0.99 ensures shadows don't randomly fire when testing exact transfer, and 0.0 triggers shadows
+  const m = createMatchState({ p1Trait: 'otherworld', p2Trait: 'none', rng: fixedRng([0.99]) });
+  m.round = 10;
+  m.players.p1.otherworld.mirror = 15; // 30% DR cap, 3 shadows
+  m.players.p2.otherworld.resentment = 11;
+
+  activateOtherworldDomain(m, 'p1', 'mirror', 'full_hand');
+  assert.equal(m.otherworldDomain.shadows, 3);
+  assert.equal(m.players.p1.otherworld.pain, 3); // fixed +3 opening pain
+  assert.equal(m.players.p2.otherworld.pain, 13); // 11 + 2 (round >=10) = 13
+
+  // 3 slots of P1 《汙染蔓延》 single-sided dmg -> pain moves 3:13 -> 2:14 -> 1:15 -> (0->floor 1):16!
+  m.placements.p1 = [
+    makeOrder('pollution_spread'),
+    makeOrder('pollution_spread'),
+    makeOrder('pollution_spread'),
+    makeOrder('guard'),
+    makeOrder('guard'),
+  ];
+  m.placements.p2 = [makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  resolveSlot(m, 0);
+  assert.equal(m.players.p1.otherworld.pain, 2);
+  assert.equal(m.players.p2.otherworld.pain, 14);
+  resolveSlot(m, 1);
+  assert.equal(m.players.p1.otherworld.pain, 1);
+  assert.equal(m.players.p2.otherworld.pain, 15);
+  resolveSlot(m, 2);
+  assert.equal(m.players.p1.otherworld.pain, 1); // floor 1 triggered!
+  assert.equal(m.players.p2.otherworld.pain, 16);
+
+  // Set Slot 10 finale with pain 2 vs 24 -> P1 takes 2*2=4 dark, P2 takes 24*4=96 dark (absolute pierce)!
+  m.players.p1.hp = 50;
+  m.players.p2.hp = 80;
+  m.players.p1.otherworld.pain = 2;
+  m.players.p2.otherworld.pain = 24;
+  m.otherworldDomain.elapsedSlots = 9;
+  resolveSlot(m, 3);
+  assert.equal(m.players.p1.hp, 46); // 50 - 4 (NOT reduced by 30% Mirror DR!)
+  assert.equal(m.players.p2.hp, -16); // 80 - 96 -> P2 dead!
+  assert.equal(m.winner, 'p1');
+});
+
+test('Otherworld v1.1 Ex3: Folklore taboo only picks from union of existing base cards in both initial 60-card decks + Rule 4-HP heal cap', () => {
+  const deckA = { pollution_spread: 6, basic_slash: 15, heal: 15, guard: 12, element_shield: 12 };
+  const deckB = { basic_slash: 15, fire_enchant: 15, element_shield: 10, heal: 10, dodge: 10 };
+  const m = createMatchState({ p1Trait: 'otherworld', p2Trait: 'none', p1Deck: deckA, p2Deck: deckB });
+  m.round = 9;
+  m.players.p1.otherworld.rule = 10; // 2 taboos, heal cap = 4
+  activateOtherworldDomain(m, 'p1', 'folklore', 'desperate');
+  assert.equal(m.otherworldDomain.tabooCards.length, 2);
+  const allowedBaseUnion = new Set(['basic_slash', 'heal', 'guard', 'element_shield', 'fire_enchant', 'dodge']);
+  for (const cid of m.otherworldDomain.tabooCards) {
+    assert.equal(allowedBaseUnion.has(cid), true);
+  }
+  assert.equal(m.players.p1.otherworld.pain, 8); // 5 desperate + 3 base opening = 8!
+
+  // Rule heal cap = 4 HP (both unhit and hit)
+  m.players.p1.hp = 80;
+  m.placements.p1 = [makeOrder('heal'), makeOrder('heal'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  m.placements.p2 = [makeOrder('guard'), makeOrder('basic_slash'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  resolveSlot(m, 0);
+  assert.equal(m.players.p1.hp, 84); // +4 cap!
+  resolveSlot(m, 1);
+  assert.equal(m.players.p1.hp, 85); // 84 - 3 + 4 = 85!
+});
+
+test('Otherworld v1.1 Ex4 + FAQ Q1 + Counter-Pollution + EndIsNear >=5 + Desperate Lock + Double Negative HP', () => {
+  // 1) FAQ Q1: Endless 12 (40% unmatched DR, 3 shield elements) x Mirror 5 (0.97^5 = 0.858734) on physical attack
+  const m = createMatchState({ p1Trait: 'otherworld', p2Trait: 'none', rng: fixedRng([0.99]) });
+  m.round = 8;
+  m.players.p1.otherworld.endless = 12; // 3 shield elements + 40% unmatched DR
+  m.players.p1.otherworld.mirror = 5; // 0.97^5
+  m.placements.p1 = [
+    makeOrder('element_shield', { shieldElements: ['fire', 'water', 'dark'] }),
+    makeOrder('pollution_spread'),
+    makeOrder('end_is_near'),
+    makeOrder('guard'),
+    makeOrder('guard'),
+  ];
+  m.placements.p2 = [
+    makeOrder('basic_slash'), // 3 phys -> unmatched shield -> 3 * 0.6 * 0.97^5 = 1.545721
+    makeOrder('element_shield', { shieldElement: 'poison' }), // blocks pollution_spread -> counter-pollutes P2 shield!
+    makeOrder('guard'),
+    makeOrder('guard'),
+    makeOrder('guard'),
+  ];
+  resolveSlot(m, 0);
+  const expectedHp = Math.round((100 - 3 * 0.6 * Math.pow(0.97, 5)) * 1e6) / 1e6;
+  assert.equal(m.players.p1.hp, expectedHp);
+
+  // 2) Counter-pollution on Poison Shield
+  resolveSlot(m, 1);
+  assert.equal(m.placements.p2[1].card.polluted, true);
+
+  // 3) 《終焉將至》 with 2 Fire Enchant = 1 + 4 = 5 Fire (>=5 real dmg -> +1 resentment!)
+  m.players.p1.enchant = { element: 'fire', stacks: 2 };
+  resolveSlot(m, 2);
+  assert.equal(m.players.p2.otherworld.resentment, 1);
+
+  // 4) Ex4: Maze +3 single roll & Double Negative HP ruling (-10 > -46 -> P1 wins!)
+  const m2 = createMatchState({ p1Trait: 'otherworld', p2Trait: 'none', rng: fixedRng([0.99]) });
+  m2.round = 8;
+  m2.players.p1.otherworld.endless = 12;
+  activateOtherworldDomain(m2, 'p1', 'maze', 'full_hand');
+  m2.otherworldDomain.mazeSlots = [2, 7]; // 3rd and 8th slot
+  m2.otherworldDomain.elapsedSlots = 2;
+  m2.players.p1.otherworld.pain = 2;
+  m2.players.p2.otherworld.pain = 10;
+  m2.placements.p1 = [makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  m2.placements.p2 = [makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  // rng 0.99 >= 2/12 => P2 hit by Maze for +3 pain (10 -> 13)!
+  resolveSlot(m2, 0);
+  assert.equal(m2.players.p2.otherworld.pain, 13);
+
+  // Slot 10 Double Negative HP: P1 hp -6 - 4 = -10, P2 hp 50 - 96 = -46 -> P1 wins!
+  m2.players.p1.hp = -6;
+  m2.players.p2.hp = 50;
+  m2.players.p1.otherworld.pain = 2;
+  m2.players.p2.otherworld.pain = 24;
+  m2.otherworldDomain.elapsedSlots = 9;
+  resolveSlot(m2, 1);
+  assert.equal(m2.players.p1.hp, -10);
+  assert.equal(m2.players.p2.hp, -46);
+  assert.equal(m2.winner, 'p1');
+});
+
+test('Otherworld v1.1 Condition 2 Desperate Lock + Tie-breaker Choice', () => {
+  const m = createMatchState({ p1Trait: 'otherworld', p2Trait: 'none' });
+  m.round = 5;
+  m.players.p1.hp = 2;
+  m.players.p1.otherworld.mirror = 7;
+  m.players.p1.otherworld.rule = 7; // Tie between mirror & folklore!
+  m.placements.p1 = [makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  m.placements.p2 = [makeOrder('basic_slash'), makeOrder('basic_slash'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  m.players.p2.enchant = { element: 'fire', stacks: 2 }; // 7 fire lethal!
+  resolveSlot(m, 0);
+  // Desperate lock keeps P1 at 1 HP alive!
+  assert.equal(m.players.p1.hp, 1);
+  assert.equal(m.players.p1.otherworld.pendingDesperateLock, true);
+  assert.equal(m.winner, null);
+  // Slot 1 another lethal hit STILL keeps P1 at 1 HP!
+  m.players.p2.enchant = { element: 'fire', stacks: 2 };
+  resolveSlot(m, 1);
+  assert.equal(m.players.p1.hp, 1);
+  assert.equal(m.winner, null);
+
+  // Next round start triggers tie-breaker choice!
+  startNewRound(m);
+  assert.equal(m.phase, 'choose_otherworld');
+  assert.deepEqual(m.pendingOtherworldChoice.candidates, ['mirror', 'folklore']);
+  assert.equal(chooseOtherworldDomain(m, 'p1', 'folklore'), true);
+  assert.equal(m.otherworldDomain.type, 'folklore');
+  assert.equal(m.phase, 'placement');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

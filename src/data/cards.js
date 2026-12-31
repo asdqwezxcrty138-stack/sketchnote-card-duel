@@ -1,5 +1,5 @@
 // Complete card, element, trait, constellation, combo, and preset deck definitions
-// Strictly aligned with Base Rules v1.3 and all 6 Trait Rulebooks (月華一 / 審判一 / 星宿一 / 時序一 / 善惡一 / 夢貘一 v1.2)
+// Strictly aligned with Base Rules v1.3 and all 7 Trait Rulebooks (月華一 / 審判一 / 星宿一 / 時序一 / 善惡一 / 夢貘一 v1.2, 異界一 v1.1)
 
 export const ELEMENTS = {
   physical: { id: 'physical', name: '物理', short: '物', color: '#4A4A52', bg: '#EBEBF0' },
@@ -94,6 +94,17 @@ export const TRAITS = {
     exclusiveCards: [],
     summary: '無損蓄眠（8 睡意進睡眠、22 睡意進深度休眠），強化《屬性盾》與《治療》，隨機觸發【力大無窮／心想事成／邏輯崩壞】三大美夢！',
     badgeIcon: 'dream',
+    accent: '#FFCD28',
+  },
+  otherworld: {
+    id: 'otherworld',
+    name: '異界一',
+    short: '異界',
+    category: '生存強化 v1.1',
+    startHp: 100,
+    exclusiveCards: ['pollution_spread', 'end_is_near'],
+    summary: '未出牌貼【汙染】重洗濃縮牌庫，傳染卡手並透過三色標記進化【鏡影／規則／無盡】，展開唯一一次 10 行動【異界空間】以【苦痛】決一死戰！',
+    badgeIcon: 'otherworld',
     accent: '#FFCD28',
   },
 };
@@ -378,6 +389,30 @@ export const CARDS = {
     icon: 'dream_sleep',
     shortDesc: '附加 4 行動【迷離】（敵一般手牌 45% 無效化；同格淨化可擋）',
     detail: '【商店可重複購／1 行動】為敵附加持續 4 行動的【迷離】（敵同格《淨化》可免疫）：期間敵方打出非特性衍生之一般手牌有 45% 固定機率無效化。',
+  },
+
+  // === 異界一 Trait Cards (max 6) ===
+  pollution_spread: {
+    id: 'pollution_spread',
+    name: '汙染蔓延',
+    category: 'attack',
+    trait: 'otherworld',
+    isBase: false,
+    maxCopies: 6,
+    icon: 'pollution_spread',
+    shortDesc: '3 毒傷（不吃附魔）；空間外被毒盾或閃避擋下則汙染該牌',
+    detail: '對敵方造成 3 點毒屬性傷害（不吃基礎附魔，物理《防禦》無法阻擋，毒《屬性盾》可 100% 抵免並反彈 10%）。非異界空間期間，若被敵方毒《屬性盾》或《閃避》擋下，立即為敵方該張防禦牌附加【汙染】標記。',
+  },
+  end_is_near: {
+    id: 'end_is_near',
+    name: '終焉將至',
+    category: 'attack',
+    trait: 'otherworld',
+    isBase: false,
+    maxCopies: 6,
+    icon: 'end_is_near',
+    shortDesc: '1 物理傷（可吃附魔）；最終實傷 ≥5 疊敵 1【怨念】（空間內疊 1【苦痛】）',
+    detail: '對敵方造成 1 點物理傷害，可消耗身上全部基礎附魔轉換屬性並疊加傷害（如 2 層火附魔 = 5 火傷）。若扣除敵方防禦、閃避與各項減傷後最終實際扣血達 5 點以上（≥5），為敵方附加 1 層【怨念】（處於任一【異界空間】期間觸發時，改為直接附加 1 層【苦痛】）。',
   },
 };
 
@@ -735,6 +770,21 @@ export const PRESET_DECKS = {
     armor_break: 0,
     shackle: 0,
     purify: 0,
+  },
+  otherworld: {
+    basic_slash: 15,
+    fire_enchant: 9,
+    water_enchant: 0,
+    lightning_enchant: 0,
+    guard: 0,
+    dodge: 8,
+    element_shield: 10,
+    heal: 12,
+    armor_break: 0,
+    shackle: 0,
+    purify: 0,
+    pollution_spread: 6,
+    end_is_near: 0,
   },
 };
 

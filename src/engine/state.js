@@ -46,6 +46,8 @@ export function buildDeckFromCounts(traitId, counts, rng = Math.random) {
         vsMark: null, // 善惡一: 'justice' | 'slaughter'
         causeMark: null, // 時序一: 'attack' | 'defense'
         dreamWalk: false, // 夢貘一 【力大無窮】: 【夢遊】
+        polluted: false, // 異界一: 【汙染】 (binary true/false)
+        owColor: null, // 異界一: 'mirror' | 'define' | 'chaos' | null
       });
     }
   }
@@ -71,6 +73,18 @@ export function buildDeckFromCounts(traitId, counts, rng = Math.random) {
     for (const card of deck) {
       if (card.cardId === 'basic_slash') card.causeMark = 'attack';
       else if (card.cardId === 'guard' || card.cardId === 'element_shield') card.causeMark = 'defense';
+    }
+  } else if (traitId === 'otherworld') {
+    // Mutually exclusive 20 鏡面 / 20 定義 / 20 混亂 across 60 cards
+    const colorPool = [];
+    const each = Math.floor(deck.length / 3);
+    for (let i = 0; i < each; i++) colorPool.push('mirror', 'define', 'chaos');
+    const extras = ['mirror', 'define', 'chaos'];
+    let k = 0;
+    while (colorPool.length < deck.length) colorPool.push(extras[k++ % 3]);
+    shuffleInPlace(colorPool, rng);
+    for (let i = 0; i < deck.length; i++) {
+      deck[i].owColor = colorPool[i];
     }
   }
 
@@ -189,10 +203,51 @@ export function createPlayerState(id, name, traitId, deckCounts = null, isAI = f
       radiations: [], // [{ id, remainingTurns }] independent 5-action stacks
       dazeTurns: 0, // 【迷離】 4-action 45% nullify non-derived hand cards
     },
+    // 異界一 state
+    otherworld: {
+      mirror: 0, // 【汙染．鏡影】 (0..20)
+      rule: 0, // 【汙染．規則】 (0..20)
+      endless: 0, // 【汙染．無盡】 (0..20)
+      domainUsed: false, // 限展開一次【異界空間】
+      pendingDesperateLock: false, // 條件 2 絕境鎖血 1 血直到下輪展開空間
+      // Held BY either player:
+      resentment: 0, // 【怨念】
+      pain: 0, // 【苦痛】
+    },
   };
 
   syncMaxHp(player);
   return player;
+}
+
+export function getShieldMaxChoices(player) {
+  if (!player || player.trait !== 'otherworld') return 1;
+  return 1 + Math.min(2, player.otherworld?.endless || 0);
+}
+
+export function getOrderShieldElements(order) {
+  if (!order) return [];
+  if (Array.isArray(order.shieldElements) && order.shieldElements.length > 0) {
+    return Array.from(new Set(order.shieldElements.filter(Boolean)));
+  }
+  if (order.shieldElement) return [order.shieldElement];
+  return [];
+}
+
+export function clearAllPollutionOnPlayer(player) {
+  for (const list of [player.deck, player.hand, player.discard, player.dream?.shopHand || []]) {
+    for (const c of list) {
+      c.polluted = false;
+    }
+  }
+}
+
+export function clearAllOwColorsOnPlayer(player) {
+  for (const list of [player.deck, player.hand, player.discard]) {
+    for (const c of list) {
+      c.owColor = null;
+    }
+  }
 }
 
 export function setDreamWalkOnAllAttackCards(player, enabled) {
@@ -359,6 +414,8 @@ export function createMatchState(config = {}) {
     currentSlotIndex: 0,
     slotReports: [], // detailed report for each resolved slot in current round
     history: [], // archive of past rounds
+    otherworldDomain: null, // Active 10-slot 【異界空間】
+    pendingOtherworldChoice: null, // { ownerPid, trigger, candidates } when max evolution stacks tie
     rng,
   };
 }

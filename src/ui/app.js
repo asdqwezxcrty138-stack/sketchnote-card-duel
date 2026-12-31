@@ -12,9 +12,16 @@ import {
   TRAITS,
   validateDeckCounts,
 } from '../data/cards.js';
-import { createMatchState, fmtNum, syncMaxHp } from '../engine/state.js';
+import {
+  createMatchState,
+  fmtNum,
+  getOrderShieldElements,
+  getShieldMaxChoices,
+  syncMaxHp,
+} from '../engine/state.js';
 import {
   buyDreamShopCard,
+  chooseOtherworldDomain,
   declareNextJudgement,
   resolveAllRemainingSlots,
   startNewRound,
@@ -22,7 +29,7 @@ import {
   submitPlacement,
   triggerDemonGateAction,
 } from '../engine/game.js';
-import { aiBuildPlacement, aiDeclareNextJudgement } from '../ai/bot.js';
+import { aiBuildPlacement, aiChooseOtherworldDomain, aiDeclareNextJudgement } from '../ai/bot.js';
 import { sfx } from '../audio/foley.js';
 import { RemoteClient } from '../net/client.js';
 import { FirebaseRoomClient } from '../net/firebase-room.js';
@@ -298,6 +305,13 @@ function beginRoundFlow() {
   stopAutoPlay();
   resetDrafts();
   startNewRound(ui.match);
+  if (ui.match.phase === 'choose_otherworld' && ui.match.pendingOtherworldChoice) {
+    const ownerPid = ui.match.pendingOtherworldChoice.ownerPid;
+    if (ui.match.players[ownerPid].isAI) {
+      const pick = aiChooseOtherworldDomain(ui.match, ownerPid);
+      if (pick) chooseOtherworldDomain(ui.match, ownerPid, pick);
+    }
+  }
   for (const pid of ['p1', 'p2']) {
     const p = ui.match.players[pid];
     if (p.isAI && p.trait === 'judgement' && p.judgement.nextSlot === null) {
@@ -360,6 +374,7 @@ function putCardIntoSlot(pid, card, slotIdx) {
   const order = { card };
   if (card.cardId === 'element_shield') {
     order.shieldElement = 'fire';
+    order.shieldElements = ['fire'];
   }
   ui.draftSlots[pid][slotIdx] = order;
   ui.selectedCardUid = null;
@@ -431,6 +446,7 @@ function serializeSlotsForRemote(slots) {
   return slots.map((o) => ({
     cardUid: o.card.uid,
     shieldElement: o.shieldElement || null,
+    shieldElements: o.shieldElements || (o.shieldElement ? [o.shieldElement] : null),
     useTianqing: Boolean(o.useTianqing),
     repayDebt: Boolean(o.repayDebt),
     targetTimeMark: o.targetTimeMark || null,
@@ -567,6 +583,7 @@ function resolveAllNow() {
 function renderTopbar() {
   const inBattle = ui.screen === 'battle' && ui.match;
   const phaseLabels = {
+    choose_otherworld: '選擇展開【異界空間】',
     declare_judgement: '宣告下輪審判',
     placement: '階段二：暗置排陣',
     resolving: '階段四：逐格同時結算',
@@ -593,7 +610,7 @@ function renderTopbar() {
         }
       </div>
       <div class="topbar-right">
-        <span style="font-size:0.74rem;color:var(--ink-soft);font-family:var(--font-num);font-weight:700;">v1.6</span>
+        <span style="font-size:0.74rem;color:var(--ink-soft);font-family:var(--font-num);font-weight:700;">v1.7</span>
         <button class="btn btn-sm" data-action="open-rules">📖 規則速查表</button>
         <button class="btn btn-sm" data-action="toggle-mute">${ui.muted ? '🔇 靜音' : '🔊 音效'}</button>
         ${
@@ -860,7 +877,7 @@ function renderLobby() {
         <div class="lobby-hero-title">
           <span class="hl-circle">1 vs 1</span>
           <h1><span class="hl-yellow">心理博弈卡牌對戰</span></h1>
-          <p class="lobby-hero-sub">完整實作《基礎規則 v1.3》與六大專屬特性：《月華一》《審判一》《星宿一》《時序一》《善惡一》《夢貘一》v1.2</p>
+          <p class="lobby-hero-sub">完整實作《基礎規則 v1.3》與七大專屬特性：《月華一》《審判一》《星宿一》《時序一》《善惡一》《夢貘一》《異界一》</p>
         </div>
         ${getIconSvg('playerRight', 64)}
       </div>
@@ -1047,6 +1064,30 @@ function renderTraitResources(p, pid, isSelfActive) {
       badge: '45% 干擾',
       body: '生效期間打出非特性衍生之一般手牌時，有 <strong>45% 固定機率直接無效化</strong>（進入棄牌堆，不觸發攻防與輔助效果）。',
       extra: '審判衍生牌、《無敵》與夢境商店牌等特性衍生牌不受【迷離】無效化。',
+    });
+  }
+  if (p.otherworld?.resentment > 0) {
+    addChip('purple', `👁️ 怨念 ×${p.otherworld.resentment}`, {
+      icon: 'otherworld',
+      title: `怨念（${p.otherworld.resentment} 層）`,
+      badge: '異界減益',
+      body: '每打出一張帶【汙染】的牌便疊加 +1【怨念】。<br/>當【異界空間】展開時，雙方所有【怨念】將 <strong>1 比 1 轉化為【苦痛】</strong>（第 5 輪起展開再 +1、第 10 輪起共 +2）。',
+    });
+  }
+  if (p.otherworld?.pain > 0 || ui.match?.otherworldDomain) {
+    const myPain = p.otherworld?.pain || 0;
+    const oppP = ui.match?.players?.[pid === 'p1' ? 'p2' : 'p1'];
+    const oppPain = oppP?.otherworld?.pain || 0;
+    const sum = myPain + oppPain;
+    const prob = sum > 0 ? ((myPain / sum) * 100).toFixed(1) : '50.0';
+    const execDmg = myPain >= 20 ? myPain * 4 : myPain * 2;
+    addChip(myPain >= 20 ? 'dark' : 'red', `🩸 苦痛 ×${myPain} (${prob}%｜結算-${execDmg})`, {
+      icon: 'end_is_near',
+      title: `苦痛（${myPain} 層${myPain >= 20 ? ' ★≥20 翻倍警告' : ''}）`,
+      badge: '空間處刑',
+      body: `• 當前馬太效應中招機率：<strong>${prob}%</strong>（${myPain} ÷ ${sum}）<br/>• 空間第 10 格大結算絕對穿透暗傷：<strong>${execDmg} 點</strong>（每層 2 傷，≥20 層翻倍為每層 4 傷，無視閃避／屬性盾／所有減傷）。`,
+      extra: '空間內單方面造傷可轉移 1 層給對方（歸零自動保底回 1 層）；雙方互傷各 +1 層。',
+      wide: true,
     });
   }
   if (p.chronos.soulBar > 0) {
@@ -1522,6 +1563,69 @@ function renderTraitResources(p, pid, isSelfActive) {
     }
   }
 
+  // === 異界一 Resources ===
+  if (p.trait === 'otherworld' && p.otherworld) {
+    const ow = p.otherworld;
+    const mirrorMult = Math.max(0.7, Math.pow(0.97, ow.mirror));
+    const mirrorRedPct = ((1 - mirrorMult) * 100).toFixed(1);
+    const shadowsCount = Math.min(4, Math.floor(ow.mirror / 5));
+    addChip(ow.mirror >= 5 ? 'purple' : '', `🪞 鏡影 ${ow.mirror}/20 (-${mirrorRedPct}%)`, {
+      icon: 'otherworld',
+      title: `【汙染．鏡影】進化（${ow.mirror} / 20 層）`,
+      badge: ow.mirror >= 12 ? '減傷封頂 30%' : '乘法減傷',
+      body: `• 常駐減傷：每層乘法 3%（0.97^n），目前實受傷害倍率 <strong>${(mirrorMult * 100).toFixed(1)}%</strong>（上限 -30%，第 12 層封頂）。<br/>• 展開【異界空間．鏡影】門檻（每 5 層 1 隻）：目前可召喚 <strong>${shadowsCount} 隻鏡中影魔</strong>（最高 4 隻）。`,
+      wide: true,
+    });
+
+    const healNoHit = Math.min(4, 2 + ow.rule);
+    const healHit = Math.min(4, 1 + ow.rule);
+    const tabooCount = Math.min(4, Math.floor(ow.rule / 5));
+    addChip(ow.rule >= 5 ? 'green' : '', `📜 規則 ${ow.rule}/20 (治${healNoHit}/${healHit})`, {
+      icon: 'otherworld',
+      title: `【汙染．規則】進化（${ow.rule} / 20 層）`,
+      badge: ow.rule >= 3 ? '治療封頂 4 血' : '治療強化',
+      body: `• 常駐強化：基礎《治療》額外 +1 血/層（單次上限 4 血），目前無損回 <strong>${healNoHit} 血</strong>、受擊回 <strong>${healHit} 血</strong>。<br/>• 展開【異界空間．怪談】門檻（每 5 層 1 種）：目前可設 <strong>${tabooCount} 種禁忌基礎牌</strong>（最高 4 種）。`,
+      wide: true,
+    });
+
+    const shieldCh = 1 + Math.min(2, ow.endless);
+    const endlessDrPct = ow.endless > 2 ? Math.min(40, (ow.endless - 2) * 4) : 0;
+    const mazeCount = Math.min(4, Math.floor(ow.endless / 5));
+    addChip(ow.endless >= 5 ? 'blue' : '', `🌀 無盡 ${ow.endless}/20 (${shieldCh}盾/${endlessDrPct}%減)`, {
+      icon: 'element_shield',
+      title: `【汙染．無盡】進化（${ow.endless} / 20 層）`,
+      badge: ow.endless >= 12 ? '未擋減傷封頂 40%' : '多盾減傷',
+      body: `• 第 1～2 層：《屬性盾》可同時宣告 <strong>${shieldCh} 種屬性</strong>（上限 3 屬性）。<br/>• 第 3 層起：打出《屬性盾》未擋到對應屬性時減傷 <strong>${endlessDrPct}%</strong>（上限 40%，第 12 層封頂，與【鏡影】乘法疊算）。<br/>• 展開【異界空間．迷域】門檻（每 5 層 1 格）：目前可設 <strong>${mazeCount} 格【迷航】</strong>（最高 4 格，單次 +3 苦痛）。`,
+      wide: true,
+    });
+
+    if (ow.pendingDesperateLock) {
+      addChip('red', '🔒 絕境鎖血 1 HP（下輪開空間）', {
+        icon: 'otherworld',
+        title: '條件 2：絕境鎖血生效中',
+        badge: '本輪不死',
+        body: '本輪剩餘行動格內維持至少 <strong>1 血不死</strong>；下一輪開始時立即以 +5【怨念】代價展開【異界空間】！',
+      });
+    } else if (ow.domainUsed) {
+      addChip('', ui.match?.otherworldDomain?.ownerPid === pid ? '🌌 異界空間展開中' : '🌌 異界空間已用盡', {
+        icon: 'otherworld',
+        title: '異界空間次數狀態',
+        badge: '每場限 1 次',
+        body: ui.match?.otherworldDomain?.ownerPid === pid
+          ? '目前正處於 10 行動【異界空間】內！'
+          : '本場對局之【異界空間】已展開完畢，後續無法再次展開，亦不再觸發絕境鎖血。',
+      });
+    } else {
+      const maxEvo = Math.max(ow.mirror, ow.rule, ow.endless);
+      addChip(maxEvo >= 5 ? 'yellow' : '', maxEvo >= 5 ? '🌌 空間資格就緒 (≥5)' : `🌌 空間資格 ${maxEvo}/5`, {
+        icon: 'otherworld',
+        title: '【異界空間】展開資格',
+        badge: maxEvo >= 5 ? '已達標' : '累積中',
+        body: '任一進化層數達 <strong>5 層</strong>即具備展開資格：達成「敵方抽滿 10 張【汙染】手牌」或「我方致命傷觸發絕境鎖血」時展開唯一一次 10 行動【異界空間】！',
+      });
+    }
+  }
+
   return chips.join('');
 }
 
@@ -1529,26 +1633,41 @@ function renderCardHtml(card, opts = {}) {
   const { playable = false, used = false, selected = false, compact = false, pid = 'p1', derived = false } = opts;
   const def = CARDS[card.cardId];
   if (!def) return '';
-  let markHtml = '';
+  const markTags = [];
   if (card.mansionMark) {
     const m = MANSION_BY_ID[card.mansionMark];
-    markHtml = `<span class="card-mark-tag mansion">★ ${m.name}</span>`;
+    markTags.push(`<span class="card-mark-tag mansion">★ ${m.name}</span>`);
   } else if (card.vsMark) {
-    markHtml = `<span class="card-mark-tag ${card.vsMark}">${card.vsMark === 'justice' ? '☀ 正義' : '⚔ 殺戮'}</span>`;
+    markTags.push(`<span class="card-mark-tag ${card.vsMark}">${card.vsMark === 'justice' ? '☀ 正義' : '⚔ 殺戮'}</span>`);
   } else if (card.causeMark) {
-    markHtml = `<span class="card-mark-tag cause">${card.causeMark === 'attack' ? '因．攻' : '因．防'}</span>`;
+    markTags.push(`<span class="card-mark-tag cause">${card.causeMark === 'attack' ? '因．攻' : '因．防'}</span>`);
   } else if (card.dreamWalk) {
-    markHtml = `<span class="card-mark-tag dreamwalk">💤 夢遊</span>`;
+    markTags.push(`<span class="card-mark-tag dreamwalk">💤 夢遊</span>`);
   }
+  if (card.owColor) {
+    const oc =
+      card.owColor === 'mirror'
+        ? { cls: 'ow-mirror', lbl: '🪞 鏡面' }
+        : card.owColor === 'define'
+          ? { cls: 'ow-define', lbl: '📜 定義' }
+          : { cls: 'ow-chaos', lbl: '🌀 混亂' };
+    markTags.push(`<span class="card-mark-tag ${oc.cls}">${oc.lbl}</span>`);
+  }
+  if (card.polluted) {
+    markTags.push(`<span class="card-mark-tag polluted">☣ 汙染</span>`);
+  }
+  const markHtml = markTags.length ? `<div class="card-mark-row">${markTags.join('')}</div>` : '';
 
   return `
-    <div class="game-card ${compact ? 'compact' : ''} ${playable ? 'playable' : ''} ${used ? 'used' : ''} ${selected ? 'selected' : ''} ${derived ? 'derived' : ''}"
+    <div class="game-card ${compact ? 'compact' : ''} ${playable ? 'playable' : ''} ${used ? 'used' : ''} ${selected ? 'selected' : ''} ${derived ? 'derived' : ''} ${card.polluted ? 'is-polluted' : ''}"
          ${playable ? `data-action="play-hand-card" data-pid="${pid}" data-uid="${card.uid}"` : ''}
          data-note-card="${card.cardId}"
          ${card.mansionMark ? `data-note-mansion="${card.mansionMark}"` : ''}
          ${card.vsMark ? `data-note-vs="${card.vsMark}"` : ''}
          ${card.causeMark ? `data-note-cause="${card.causeMark}"` : ''}
-         ${card.dreamWalk ? `data-note-dreamwalk="1"` : ''}>
+         ${card.dreamWalk ? `data-note-dreamwalk="1"` : ''}
+         ${card.owColor ? `data-note-owcolor="${card.owColor}"` : ''}
+         ${card.polluted ? `data-note-polluted="1"` : ''}>
       <div class="card-cat-bar ${def.category}"></div>
       ${getIconSvg(def.icon, compact ? 24 : 28)}
       <div class="card-title">${def.name}</div>
@@ -1760,8 +1879,9 @@ function renderSlotBox(pid, slotIdx) {
 
   const def = CARDS[order.card.cardId];
   const tags = [];
-  if (order.shieldElement) {
-    tags.push(`<span class="slot-mini-tag blue">${ELEMENTS[order.shieldElement].short}盾</span>`);
+  const shieldElems = getOrderShieldElements(order);
+  if (shieldElems.length > 0) {
+    tags.push(`<span class="slot-mini-tag blue">${shieldElems.map((el) => ELEMENTS[el].short).join('/')}盾</span>`);
   }
   if (order.repayDebt) {
     tags.push(`<span class="slot-mini-tag purple">還債${order.targetTimeMark ? `#${order.targetTimeMark}` : ''}</span>`);
@@ -1785,9 +1905,12 @@ function renderSlotBox(pid, slotIdx) {
   if (order.card.dreamWalk) {
     tags.push(`<span class="slot-mini-tag purple">夢遊</span>`);
   }
+  if (order.card.polluted) {
+    tags.push(`<span class="slot-mini-tag purple">☣汙染</span>`);
+  }
 
   const noteExtras = [];
-  if (order.shieldElement) noteExtras.push(`鎖定防守：${ELEMENTS[order.shieldElement].name}盾`);
+  if (shieldElems.length > 0) noteExtras.push(`鎖定防守：${shieldElems.map((el) => ELEMENTS[el].name).join('、')}盾`);
   if (order.repayDebt) noteExtras.push(`還債模式${order.targetTimeMark ? `（目標：時間標記${order.targetTimeMark === 1 ? '一' : '二'}）` : ''}`);
   if (order.attackFruit) noteExtras.push(`附掛《攻擊．果》：${ELEMENTS[order.attackFruit.element].name} ${order.attackFruit.amount} 傷`);
   if (order.defenseFruit) noteExtras.push(`附掛《防禦．果》：${order.defenseFruit.mode === 'physical' ? '物理防禦' : ELEMENTS[order.defenseFruit.mode].name + '防禦'}`);
@@ -1801,6 +1924,8 @@ function renderSlotBox(pid, slotIdx) {
          ${order.card.vsMark ? `data-note-vs="${order.card.vsMark}"` : ''}
          ${order.card.causeMark ? `data-note-cause="${order.card.causeMark}"` : ''}
          ${order.card.dreamWalk ? `data-note-dreamwalk="1"` : ''}
+         ${order.card.owColor ? `data-note-owcolor="${order.card.owColor}"` : ''}
+         ${order.card.polluted ? `data-note-polluted="1"` : ''}
          ${noteExtras.length ? `data-note-extra="${noteExtras.join('｜').replace(/"/g, '&quot;')}"` : ''}
          ${isEditing ? `data-note-hint="${holdingCard ? '點擊替換此格卡牌' : '點擊修改設定或退回手牌'}"` : ''}>
       ${getIconSvg(def.icon, 28)}
@@ -1821,9 +1946,15 @@ function renderClashBoard() {
     isRemoteBattle() &&
     m.phase === 'declare_judgement' &&
     !(m.players[ui.remote.yourPid].trait === 'judgement' && m.players[ui.remote.yourPid].judgement.nextSlot === null);
+  const remoteWaitingOwChoice =
+    isRemoteBattle() &&
+    m.phase === 'choose_otherworld' &&
+    m.pendingOtherworldChoice?.ownerPid !== ui.remote.yourPid;
 
   let headerRight = '';
-  if (remoteWaitingDeclare) {
+  if (remoteWaitingOwChoice) {
+    headerRight = `<span class="chip purple">⏳ 等待對手選擇展開【異界空間】…</span>`;
+  } else if (remoteWaitingDeclare) {
     headerRight = `<span class="chip yellow">⏳ 等待對手秘密宣告下一輪審判領域…</span>`;
   } else if (remoteWaitingLock) {
     headerRight = `<span class="chip green">✓ 你已鎖定 5 格，等待對手鎖定後同時翻牌…</span>`;
@@ -1897,6 +2028,41 @@ function renderClashBoard() {
           : ''
       }
 
+      ${
+        m.otherworldDomain
+          ? (() => {
+              const dom = m.otherworldDomain;
+              const domNames = {
+                mirror: '【異界空間．鏡影】',
+                folklore: '【異界空間．怪談】',
+                maze: '【異界空間．迷域】',
+              };
+              const p1Pain = m.players.p1.otherworld?.pain || 0;
+              const p2Pain = m.players.p2.otherworld?.pain || 0;
+              const totalP = p1Pain + p2Pain || 1;
+              const detailTxt =
+                dom.type === 'mirror'
+                  ? `鏡中影魔 ×${dom.shadows}（每格各自 50% 疊 +1 苦痛）`
+                  : dom.type === 'folklore'
+                    ? `公開禁忌牌：${dom.tabooCards.map((id) => `《${CARDS[id]?.name || id}》`).join('、')}`
+                    : `【迷航】格（單次 +3 苦痛）：${dom.mazeSlots.map((s) => `第 ${s + 1} 格`).join('、')}`;
+              return `
+                <div class="ow-domain-banner">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    ${getIconSvg('otherworld', 22)}
+                    <strong>${domNames[dom.type]}</strong>
+                    <span class="chip purple">進度 ${dom.elapsedSlots} / ${dom.totalSlots} 行動（剩 ${dom.totalSlots - dom.elapsedSlots} 格）</span>
+                    <span class="chip red">苦痛比：${m.players.p1.name} ${p1Pain} (${((p1Pain / totalP) * 100).toFixed(0)}%) vs ${m.players.p2.name} ${p2Pain} (${((p2Pain / totalP) * 100).toFixed(0)}%)</span>
+                  </div>
+                  <div style="font-size:0.79rem;margin-top:4px;color:var(--ink);">
+                    ${detailTxt} ｜ 空間內雙方免死・召喚物封鎖（影魔除外）・第 10 格結束【苦痛】絕對穿透暗傷處刑（≥20 層翻倍）
+                  </div>
+                </div>
+              `;
+            })()
+          : ''
+      }
+
       <div class="slots-grid">
         ${[0, 1, 2, 3, 4]
           .map((i) => {
@@ -1908,10 +2074,20 @@ function renderClashBoard() {
             const isJ =
               (m.players.p1.trait === 'judgement' && m.players.p1.judgement.currentSlot === i) ||
               (m.players.p2.trait === 'judgement' && m.players.p2.judgement.currentSlot === i);
+            const isMazeSlot = (() => {
+              const dom = m.otherworldDomain;
+              if (!dom || dom.type !== 'maze') return false;
+              const baseOffset =
+                m.phase === 'resolving' || m.phase === 'round_end'
+                  ? dom.elapsedSlots - m.currentSlotIndex
+                  : dom.elapsedSlots;
+              return dom.mazeSlots.includes(baseOffset + i);
+            })();
             return `
-            <div class="slot-column ${isCurRes || isJustResolved ? 'active-resolving' : ''} ${isResolved ? 'resolved' : ''} ${isJ ? 'judge-slot' : ''}">
+            <div class="slot-column ${isCurRes || isJustResolved ? 'active-resolving' : ''} ${isResolved ? 'resolved' : ''} ${isJ ? 'judge-slot' : ''} ${isMazeSlot ? 'maze-slot' : ''}">
               <div class="slot-num">
                 <span>#${i + 1}</span>
+                ${isMazeSlot ? '<span class="slot-mini-tag purple">🌀迷航</span>' : ''}
                 ${isResolved ? '<span style="color:var(--green);">✓</span>' : ''}
               </div>
               ${renderSlotBox(topPid, i)}
@@ -2028,6 +2204,53 @@ function renderBattle() {
 // MODALS
 // =========================================================================
 
+function renderOtherworldChoiceModal() {
+  const m = ui.match;
+  if (!m || m.phase !== 'choose_otherworld' || !m.pendingOtherworldChoice) return '';
+  const pending = m.pendingOtherworldChoice;
+  if (isRemoteBattle() && pending.ownerPid !== ui.remote.yourPid) return '';
+  const p = m.players[pending.ownerPid];
+  const infoMap = {
+    mirror: {
+      title: '🪞【異界空間．鏡影】',
+      desc: `召喚 ${Math.min(4, Math.floor(p.otherworld.mirror / 5))} 隻鏡中影魔，每行動各自獨立 50% 依馬太機率為其中一方 +1【苦痛】`,
+    },
+    folklore: {
+      title: '📜【異界空間．怪談】',
+      desc: `從雙方開局牌庫既有基礎牌中隨機公開 ${Math.min(4, Math.floor(p.otherworld.rule / 5))} 種禁忌牌，打出禁忌牌即觸發馬太判定 +1【苦痛】`,
+    },
+    maze: {
+      title: '🌀【異界空間．迷域】',
+      desc: `於空間 10 格中隨機公開 ${Math.min(4, Math.floor(p.otherworld.endless / 5))} 格【迷航】，該格結束單次馬太判定一次性附加 +3【苦痛】`,
+    },
+  };
+
+  return `
+    <div class="modal-backdrop">
+      <div class="sketch-box taped modal-card">
+        <div class="modal-head">
+          <div class="ribbon-banner">🌌 ${p.name} 最高進化層數平手！請自選異界空間</div>
+        </div>
+        <p style="margin:0 0 12px;font-size:0.88rem;">
+          已達成展開條件（${pending.trigger === 'desperate' ? '條件 2：絕境鎖血' : '條件 1：敵方滿手 10 張汙染'}），請選擇要展開的唯一一次 10 行動【異界空間】：
+        </p>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          ${pending.candidates
+            .map(
+              (c) => `
+            <button class="choice-btn" style="text-align:left;padding:12px 14px;" data-action="choose-otherworld-domain" data-pid="${pending.ownerPid}" data-domain="${c}">
+              <div style="font-size:1rem;margin-bottom:4px;">${infoMap[c].title}</div>
+              <div style="font-size:0.8rem;font-weight:400;color:var(--ink-soft);">${infoMap[c].desc}</div>
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderJudgementDeclareModal() {
   const m = ui.match;
   if (!m || m.phase !== 'declare_judgement') return '';
@@ -2127,20 +2350,24 @@ function renderSlotConfigModal() {
 
         ${
           isShield
-            ? `
+            ? (() => {
+                const maxCh = getShieldMaxChoices(p);
+                const selectedElems = getOrderShieldElements(order);
+                return `
           <div style="margin:10px 0;">
-            <strong>🛡️ 秘密鎖定防守屬性（100% 減免同屬性並反彈 10%）：</strong>
+            <strong>🛡️ 秘密鎖定防守屬性（100% 減免同屬性並反彈 ${p.trait === 'dream' && p.dream.stage !== 'awake' ? '35%' : '10%'}）${maxCh > 1 ? ` — 【汙染．無盡】可選最多 ${maxCh} 種（已選 ${selectedElems.length}/${maxCh}）` : ''}：</strong>
             <div class="option-grid">
               ${SHIELD_ELEMENTS.map(
                 (el) => `
-                <button class="choice-btn ${order.shieldElement === el ? 'active' : ''}" data-action="slot-set-shield" data-el="${el}">
-                  ${ELEMENTS[el].name}
+                <button class="choice-btn ${selectedElems.includes(el) ? 'active' : ''}" data-action="slot-set-shield" data-el="${el}">
+                  ${selectedElems.includes(el) ? '✓ ' : ''}${ELEMENTS[el].name}
                 </button>
               `
               ).join('')}
             </div>
           </div>
-        `
+        `;
+              })()
             : ''
         }
 
@@ -2473,6 +2700,7 @@ function renderRulesModal() {
     { id: 'chronos', label: '時序一 v1.2' },
     { id: 'virtue_sin', label: '善惡一 v1.2' },
     { id: 'dream', label: '夢貘一 v1.2' },
+    { id: 'otherworld', label: '異界一 v1.1' },
   ];
 
   const bodies = {
@@ -2542,6 +2770,20 @@ function renderRulesModal() {
         <li><strong>《起床氣》與【睡意朦朧】：</strong>退眠直傷 <code>10 + 2×擾夢</code>（無視當格防閃盾），陷入 <code>max(0, 3−殘夢)</code> 格【睡意朦朧】（清醒期攻擊 -1、閃避 +20%）。</li>
       </ul>
     `,
+    otherworld: `
+      <p><strong>汙染濃縮與三色進化（v1.1）：</strong>開局 60 張牌互斥貼上【鏡面／定義／混亂】各 20 張。空間外每輪未打出手牌貼【汙染】重洗回牌庫；單輪打出 <strong>3 / 4 / 5</strong> 張汙染牌傳染敵方該輪打出之 <strong>1 / 2 / 3</strong> 張牌庫牌。敵方未出汙染牌滯留手牌不棄牌（補抽至 10 張），打出汙染牌自身 +1【怨念】。</p>
+      <ul>
+        <li><strong>專屬牌（各上限 6 張）：</strong>《汙染蔓延》（3 毒傷不吃附魔，空間外被毒盾或閃避擋下則汙染該防禦牌）、《終焉將至》（1 物理傷可吃附魔，最終實傷 ≥5 疊敵 +1【怨念】，空間內直接疊 +1【苦痛】）。</li>
+        <li><strong>三系進化（上限 20 層，日常被動封頂）：</strong>
+          <ul>
+            <li><strong>【汙染．鏡影】</strong>：每層乘法減傷 3%（<code>0.97^n</code>，上限 <strong>30%</strong>，12 層封頂）；空間每 5 層招 1 隻鏡中影魔（最高 4 隻）。</li>
+            <li><strong>【汙染．規則】</strong>：《治療》+1 血/層（單次上限 <strong>4 血</strong>）；空間每 5 層自雙方既有基礎牌聯集抽 1 種禁忌（最高 4 種）。</li>
+            <li><strong>【汙染．無盡】</strong>：1~2 層《屬性盾》多選 1 屬性（上限 <strong>3 屬性</strong>）；第 3 層起未擋減傷 4%/層（上限 <strong>40%</strong>，12 層封頂）；空間每 5 層指定 1 格【迷航】（單次 +3 苦痛，最高 4 格）。</li>
+          </ul>
+        </li>
+        <li><strong>唯一一次 10 行動【異界空間】：</strong>最高層 ≥5 時因「敵方 10 張手牌全汙染」或「絕境鎖血 1 HP（下輪 +5 怨念開）」展開（平手自選）。雙方【怨念】轉【苦痛】、輪次 ≥5/+1、≥10/+2 敵怨念、我方固定 +3【苦痛】、0→1 保底。空間內免死、封鎖非影魔召喚物、單傷轉移 1 苦痛（歸零補 1）、互傷各 +1。第 10 格結束每層苦痛造成 <strong>2 點絕對穿透暗傷（≥20 層翻倍 4 點/層）</strong>；雙負血比血量高者勝；雙方存活則清除進化層數與三色標記。</li>
+      </ul>
+    `,
   };
 
   return `
@@ -2587,6 +2829,7 @@ function render(opts = {}) {
     ${renderDeckEditorModal()}
     ${renderViewDeckModal()}
     ${renderDreamShopModal()}
+    ${renderOtherworldChoiceModal()}
     ${renderJudgementDeclareModal()}
     ${renderSlotConfigModal()}
     ${renderHotseatCurtain()}
@@ -2714,6 +2957,19 @@ function showStickyNoteForTarget(targetEl, clientX, clientY) {
     if (targetEl.dataset.noteDreamwalk) {
       extras.push(
         '<div><strong>💤 【夢遊】標記（力大無窮）</strong>：睡意 ≥4 耗 4 層轉為穿暗盾《夢影交纏》（保留附魔）；睡意 &lt;4 正常打劍招並於格末發動《夢醒時分》</div>'
+      );
+    }
+    if (targetEl.dataset.noteOwcolor) {
+      const cMap = {
+        mirror: '🪞 【鏡面】標記：與【汙染】同時打出時轉化為 +1【汙染．鏡影】（乘法減傷 3%/層，上限 30%）',
+        define: '📜 【定義】標記：與【汙染】同時打出時轉化為 +1【汙染．規則】（《治療》+1/層，單次上限 4 血）',
+        chaos: '🌀 【混亂】標記：與【汙染】同時打出時轉化為 +1【汙染．無盡】（多選屬性盾最多 3 屬性＋未擋減傷上限 40%）',
+      };
+      extras.push(`<div><strong>${cMap[targetEl.dataset.noteOwcolor] || ''}</strong></div>`);
+    }
+    if (targetEl.dataset.notePolluted) {
+      extras.push(
+        '<div><strong>☣ 【汙染】標記</strong>：異界方打出可轉化三色進化並累計單輪傳染（3/4/5張→傳敵1/2/3張）；敵方未打出則滯留手牌不棄牌，打出自身 +1【怨念】</div>'
       );
     }
     if (targetEl.dataset.noteExtra) {
@@ -2989,6 +3245,23 @@ appEl.addEventListener('click', (e) => {
   } else if (action === 'set-judge-theme') {
     ui.judgeDraftTheme = btn.dataset.theme;
     render();
+  } else if (action === 'choose-otherworld-domain') {
+    const pid = btn.dataset.pid;
+    const domType = btn.dataset.domain;
+    if (isRemoteBattle()) {
+      remoteClient.send({ type: 'choose_otherworld_domain', domainType: domType });
+    } else {
+      chooseOtherworldDomain(ui.match, pid, domType);
+      for (const id of ['p1', 'p2']) {
+        const pl = ui.match.players[id];
+        if (pl.isAI && pl.trait === 'judgement' && pl.judgement.nextSlot === null) {
+          const dec = aiDeclareNextJudgement(ui.match, id);
+          declareNextJudgement(ui.match, id, dec.slot, dec.theme);
+        }
+      }
+      sfx.victory();
+      render();
+    }
   } else if (action === 'confirm-judge-declare') {
     const pid = btn.dataset.pid;
     const slot = ui.judgeDraftSlot ?? 2;
@@ -3018,7 +3291,26 @@ appEl.addEventListener('click', (e) => {
     removeSlotCard(pid, slotIdx);
   } else if (action === 'slot-set-shield') {
     const { pid, slotIdx } = ui.slotModal;
-    ui.draftSlots[pid][slotIdx].shieldElement = btn.dataset.el;
+    const p = ui.match.players[pid];
+    const order = ui.draftSlots[pid][slotIdx];
+    const el = btn.dataset.el;
+    const maxCh = getShieldMaxChoices(p);
+    if (maxCh <= 1) {
+      order.shieldElement = el;
+      order.shieldElements = [el];
+    } else {
+      const cur = getOrderShieldElements(order);
+      if (cur.includes(el)) {
+        if (cur.length > 1) {
+          order.shieldElements = cur.filter((x) => x !== el);
+        }
+      } else if (cur.length < maxCh) {
+        order.shieldElements = [...cur, el];
+      } else {
+        order.shieldElements = [...cur.slice(1), el];
+      }
+      order.shieldElement = order.shieldElements[0] || 'fire';
+    }
     sfx.cardPlace();
     render();
   } else if (action === 'slot-set-timemark') {
@@ -3068,6 +3360,10 @@ appEl.addEventListener('click', (e) => {
       } else if (p.trait === 'chronos') p.chronos.causeLoop += 2;
       else if (p.trait === 'dream') {
         p.dream.sleepiness += 6;
+      } else if (p.trait === 'otherworld') {
+        p.otherworld.mirror = Math.min(20, p.otherworld.mirror + 3);
+        p.otherworld.rule = Math.min(20, p.otherworld.rule + 3);
+        p.otherworld.endless = Math.min(20, p.otherworld.endless + 3);
       } else if (p.trait === 'virtue_sin') {
         p.virtueSin.merit += 10;
         p.virtueSin.sin += 10;

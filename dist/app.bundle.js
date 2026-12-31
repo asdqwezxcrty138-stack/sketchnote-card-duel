@@ -1,7 +1,7 @@
 (() => {
 // ===== src/data/cards.js =====
 // Complete card, element, trait, constellation, combo, and preset deck definitions
-// Strictly aligned with Base Rules v1.3 and all 6 Trait Rulebooks (月華一 / 審判一 / 星宿一 / 時序一 / 善惡一 / 夢貘一 v1.2)
+// Strictly aligned with Base Rules v1.3 and all 7 Trait Rulebooks (月華一 / 審判一 / 星宿一 / 時序一 / 善惡一 / 夢貘一 v1.2, 異界一 v1.1)
 const ELEMENTS = {
   physical: { id: 'physical', name: '物理', short: '物', color: '#4A4A52', bg: '#EBEBF0' },
   fire: { id: 'fire', name: '火屬性', short: '火', color: '#C84B31', bg: '#FCEAE6' },
@@ -93,6 +93,17 @@ const TRAITS = {
     exclusiveCards: [],
     summary: '無損蓄眠（8 睡意進睡眠、22 睡意進深度休眠），強化《屬性盾》與《治療》，隨機觸發【力大無窮／心想事成／邏輯崩壞】三大美夢！',
     badgeIcon: 'dream',
+    accent: '#FFCD28',
+  },
+  otherworld: {
+    id: 'otherworld',
+    name: '異界一',
+    short: '異界',
+    category: '生存強化 v1.1',
+    startHp: 100,
+    exclusiveCards: ['pollution_spread', 'end_is_near'],
+    summary: '未出牌貼【汙染】重洗濃縮牌庫，傳染卡手並透過三色標記進化【鏡影／規則／無盡】，展開唯一一次 10 行動【異界空間】以【苦痛】決一死戰！',
+    badgeIcon: 'otherworld',
     accent: '#FFCD28',
   },
 };
@@ -376,6 +387,30 @@ const CARDS = {
     icon: 'dream_sleep',
     shortDesc: '附加 4 行動【迷離】（敵一般手牌 45% 無效化；同格淨化可擋）',
     detail: '【商店可重複購／1 行動】為敵附加持續 4 行動的【迷離】（敵同格《淨化》可免疫）：期間敵方打出非特性衍生之一般手牌有 45% 固定機率無效化。',
+  },
+
+  // === 異界一 Trait Cards (max 6) ===
+  pollution_spread: {
+    id: 'pollution_spread',
+    name: '汙染蔓延',
+    category: 'attack',
+    trait: 'otherworld',
+    isBase: false,
+    maxCopies: 6,
+    icon: 'pollution_spread',
+    shortDesc: '3 毒傷（不吃附魔）；空間外被毒盾或閃避擋下則汙染該牌',
+    detail: '對敵方造成 3 點毒屬性傷害（不吃基礎附魔，物理《防禦》無法阻擋，毒《屬性盾》可 100% 抵免並反彈 10%）。非異界空間期間，若被敵方毒《屬性盾》或《閃避》擋下，立即為敵方該張防禦牌附加【汙染】標記。',
+  },
+  end_is_near: {
+    id: 'end_is_near',
+    name: '終焉將至',
+    category: 'attack',
+    trait: 'otherworld',
+    isBase: false,
+    maxCopies: 6,
+    icon: 'end_is_near',
+    shortDesc: '1 物理傷（可吃附魔）；最終實傷 ≥5 疊敵 1【怨念】（空間內疊 1【苦痛】）',
+    detail: '對敵方造成 1 點物理傷害，可消耗身上全部基礎附魔轉換屬性並疊加傷害（如 2 層火附魔 = 5 火傷）。若扣除敵方防禦、閃避與各項減傷後最終實際扣血達 5 點以上（≥5），為敵方附加 1 層【怨念】（處於任一【異界空間】期間觸發時，改為直接附加 1 層【苦痛】）。',
   },
 };
 const DREAM_SHOP_ITEMS = [
@@ -728,6 +763,21 @@ const PRESET_DECKS = {
     shackle: 0,
     purify: 0,
   },
+  otherworld: {
+    basic_slash: 15,
+    fire_enchant: 9,
+    water_enchant: 0,
+    lightning_enchant: 0,
+    guard: 0,
+    dodge: 8,
+    element_shield: 10,
+    heal: 12,
+    armor_break: 0,
+    shackle: 0,
+    purify: 0,
+    pollution_spread: 6,
+    end_is_near: 0,
+  },
 };
 function validateDeckCounts(traitId, counts) {
   const trait = TRAITS[traitId] || TRAITS.none;
@@ -793,6 +843,8 @@ function buildDeckFromCounts(traitId, counts, rng = Math.random) {
         vsMark: null, // 善惡一: 'justice' | 'slaughter'
         causeMark: null, // 時序一: 'attack' | 'defense'
         dreamWalk: false, // 夢貘一 【力大無窮】: 【夢遊】
+        polluted: false, // 異界一: 【汙染】 (binary true/false)
+        owColor: null, // 異界一: 'mirror' | 'define' | 'chaos' | null
       });
     }
   }
@@ -818,6 +870,18 @@ function buildDeckFromCounts(traitId, counts, rng = Math.random) {
     for (const card of deck) {
       if (card.cardId === 'basic_slash') card.causeMark = 'attack';
       else if (card.cardId === 'guard' || card.cardId === 'element_shield') card.causeMark = 'defense';
+    }
+  } else if (traitId === 'otherworld') {
+    // Mutually exclusive 20 鏡面 / 20 定義 / 20 混亂 across 60 cards
+    const colorPool = [];
+    const each = Math.floor(deck.length / 3);
+    for (let i = 0; i < each; i++) colorPool.push('mirror', 'define', 'chaos');
+    const extras = ['mirror', 'define', 'chaos'];
+    let k = 0;
+    while (colorPool.length < deck.length) colorPool.push(extras[k++ % 3]);
+    shuffleInPlace(colorPool, rng);
+    for (let i = 0; i < deck.length; i++) {
+      deck[i].owColor = colorPool[i];
     }
   }
 
@@ -935,10 +999,47 @@ function createPlayerState(id, name, traitId, deckCounts = null, isAI = false, r
       radiations: [], // [{ id, remainingTurns }] independent 5-action stacks
       dazeTurns: 0, // 【迷離】 4-action 45% nullify non-derived hand cards
     },
+    // 異界一 state
+    otherworld: {
+      mirror: 0, // 【汙染．鏡影】 (0..20)
+      rule: 0, // 【汙染．規則】 (0..20)
+      endless: 0, // 【汙染．無盡】 (0..20)
+      domainUsed: false, // 限展開一次【異界空間】
+      pendingDesperateLock: false, // 條件 2 絕境鎖血 1 血直到下輪展開空間
+      // Held BY either player:
+      resentment: 0, // 【怨念】
+      pain: 0, // 【苦痛】
+    },
   };
 
   syncMaxHp(player);
   return player;
+}
+function getShieldMaxChoices(player) {
+  if (!player || player.trait !== 'otherworld') return 1;
+  return 1 + Math.min(2, player.otherworld?.endless || 0);
+}
+function getOrderShieldElements(order) {
+  if (!order) return [];
+  if (Array.isArray(order.shieldElements) && order.shieldElements.length > 0) {
+    return Array.from(new Set(order.shieldElements.filter(Boolean)));
+  }
+  if (order.shieldElement) return [order.shieldElement];
+  return [];
+}
+function clearAllPollutionOnPlayer(player) {
+  for (const list of [player.deck, player.hand, player.discard, player.dream?.shopHand || []]) {
+    for (const c of list) {
+      c.polluted = false;
+    }
+  }
+}
+function clearAllOwColorsOnPlayer(player) {
+  for (const list of [player.deck, player.hand, player.discard]) {
+    for (const c of list) {
+      c.owColor = null;
+    }
+  }
 }
 function setDreamWalkOnAllAttackCards(player, enabled) {
   const lists = [player.deck, player.hand, player.discard, player.dream?.shopHand || []];
@@ -1094,12 +1195,19 @@ function createMatchState(config = {}) {
     currentSlotIndex: 0,
     slotReports: [], // detailed report for each resolved slot in current round
     history: [], // archive of past rounds
+    otherworldDomain: null, // Active 10-slot 【異界空間】
+    pendingOtherworldChoice: null, // { ownerPid, trigger, candidates } when max evolution stacks tie
     rng,
   };
 }
 
 
 // ===== src/engine/resolver.js =====
+
+
+// Per-slot damage tracker for 異界空間 single-sided pain transfer & mutual damage detection
+let activeSlotDmgTracker = null;
+let activeMatchRef = null;
 function hasActiveMansion(player, mansionId) {
   if (player.trait !== 'constellation') return false;
   const info = MANSION_BY_ID[mansionId];
@@ -1144,6 +1252,10 @@ function getPassiveDefensePercentMult(target, element, isIndependent = false) {
     if (hasActiveMansion(target, 'xw_nu')) mult *= 0.95;
     if (target.constellation.beimingShieldTurns > 0) mult *= 0.75;
   }
+  // 異界一 v1.1 【汙染．鏡影】 乘法減傷 0.97^n（上限 30%，最低倍率 0.70）
+  if (target.trait === 'otherworld' && target.otherworld?.mirror > 0) {
+    mult *= Math.max(0.7, Math.pow(0.97, target.otherworld.mirror));
+  }
   return mult;
 }
 function captureTimeMarkSnapshot(enemy) {
@@ -1159,6 +1271,10 @@ function captureTimeMarkSnapshot(enemy) {
     qlDi: hasActiveMansion(enemy, 'ql_di'),
     xwNu: hasActiveMansion(enemy, 'xw_nu'),
     zqZhang: hasActiveMansion(enemy, 'zq_zhang'),
+    owMirrorMult:
+      enemy.trait === 'otherworld' && enemy.otherworld?.mirror > 0
+        ? Math.max(0.7, Math.pow(0.97, enemy.otherworld.mirror))
+        : 1,
     label: buildSnapshotLabel(enemy),
   };
 }
@@ -1174,6 +1290,10 @@ function buildSnapshotLabel(enemy) {
   if (hasActiveMansion(enemy, 'xw_niu')) tags.push('牛物-20%');
   if (hasActiveMansion(enemy, 'xw_nu')) tags.push('女-5%');
   if (hasActiveMansion(enemy, 'ql_di')) tags.push('氐-2%');
+  if (enemy.trait === 'otherworld' && enemy.otherworld?.mirror > 0) {
+    const redPct = Math.round((1 - Math.max(0.7, Math.pow(0.97, enemy.otherworld.mirror))) * 100);
+    tags.push(`鏡影-${redPct}%`);
+  }
   return tags.length ? tags.join(' / ') : '常態 100%';
 }
 function computeDamageAgainstSnapshot(baseDmg, element, snapshot, attacker) {
@@ -1204,6 +1324,7 @@ function computeDamageAgainstSnapshot(baseDmg, element, snapshot, attacker) {
   if (snapshot.qlDi) mult *= 0.98;
   if (snapshot.xwNu) mult *= 0.95;
   if (snapshot.beimingShield) mult *= 0.75;
+  if (snapshot.owMirrorMult && snapshot.owMirrorMult !== 1) mult *= snapshot.owMirrorMult;
   dmg *= mult;
   return cleanNum(Math.max(0, dmg));
 }
@@ -1256,8 +1377,22 @@ function applyHpDamage(target, attacker, rawAmount, opts = {}) {
     });
   }
 
+  // 異界一 條件 2（絕境鎖血）保護：鎖血 1 點直到下一輪開始展開異界空間
+  if (target.otherworld?.pendingDesperateLock && newHp < 1) {
+    amt = cleanNum(Math.max(0, target.hp - 1));
+    newHp = Math.min(target.hp, 1);
+    logs.push({
+      kind: 'otherworld',
+      text: `${target.name} 處於【異界絕境鎖血】保護中，生命值維持 1 點不死`,
+    });
+  }
+
   const actualDrop = cleanNum(target.hp - newHp);
   target.hp = newHp;
+
+  if (actualDrop > 0 && attacker && attacker.id !== target.id && activeSlotDmgTracker) {
+    activeSlotDmgTracker[attacker.id] = true;
+  }
 
   if (
     countBloodPool &&
@@ -1475,9 +1610,9 @@ function dealPassiveDamage(attacker, defender, amount, element, opts = {}) {
     return { dealt: 0, element: elem };
   }
 
-  // Passive flat DR (玄武 summon, 朱雀張)
+  // Passive flat DR (玄武 summon, 朱雀張) — 玄武 summon disabled inside 【異界空間】
   if (defender.trait === 'constellation') {
-    const xwSpirit = getSpirit(defender, 'xuanwu');
+    const xwSpirit = !activeMatchRef?.otherworldDomain ? getSpirit(defender, 'xuanwu') : null;
     if (xwSpirit && defender.armorBreakTurns <= 0 && dmg > 0 && isHandCard) {
       // 玄武 triggers on enemy attack
       const prob = xwSpirit.heaven ? 0.8 : 0.5;
@@ -1517,8 +1652,14 @@ function dealPassiveDamage(attacker, defender, amount, element, opts = {}) {
     }
   }
 
-  // White Tiger follow-up (e.g. for 虎嘯山河 or combo phys segment)
-  if (dealt > 0 && allowWhiteTigerCritAndFollowup && elem === 'physical' && attacker.trait === 'constellation') {
+  // White Tiger follow-up (disabled inside 【異界空間】)
+  if (
+    dealt > 0 &&
+    !activeMatchRef?.otherworldDomain &&
+    allowWhiteTigerCritAndFollowup &&
+    elem === 'physical' &&
+    attacker.trait === 'constellation'
+  ) {
     const bhSpirit = getSpirit(attacker, 'baihu');
     if (bhSpirit) {
       const fBase = bhSpirit.heaven ? 4 : 2;
@@ -1536,13 +1677,39 @@ function dealPassiveDamage(attacker, defender, amount, element, opts = {}) {
   return { dealt, element: elem, didCrit };
 }
 
-// Helper: Check & resolve revives (焚世骨龍, 奪捨, 涅槃) and death
+// Helper: Check & resolve revives (焚世骨龍, 奪捨, 涅槃, 異界絕境鎖血) and death
 function resolveRevivesAndDeath(match, logs, killedByMap = {}) {
+  // Inside 【異界空間】, neither player dies from HP <= 0 until Slot 10 Finale!
+  if (match.otherworldDomain) {
+    return false;
+  }
+
   const { p1, p2 } = match.players;
   const pairs = [
     [p1, p2],
     [p2, p1],
   ];
+
+  // 0. 異界一 條件 2（絕境鎖血）: HP <= 0 outside domain when eligible (>=5 stacks & domain not yet used)
+  for (const [p] of pairs) {
+    if (
+      p.hp <= 0 &&
+      p.chronos.soulBar <= 0 &&
+      p.trait === 'otherworld' &&
+      !p.otherworld.domainUsed &&
+      !p.otherworld.pendingDesperateLock
+    ) {
+      const maxEvo = Math.max(p.otherworld.mirror, p.otherworld.rule, p.otherworld.endless);
+      if (maxEvo >= 5) {
+        p.hp = 1;
+        p.otherworld.pendingDesperateLock = true;
+        logs.push({
+          kind: 'revive',
+          text: `${p.name} 觸發《異界一》條件 2（絕境鎖血）！生命值強制維持 1 點不死，將於下一輪開局展開【異界空間】！`,
+        });
+      }
+    }
+  }
 
   // 1. 焚世骨龍 self-destruct
   for (const [p, opp] of pairs) {
@@ -1832,8 +1999,154 @@ function triggerChaosTimeDesyncIfNeeded(match) {
   }
 }
 
+// =========================================================================
+// 異界一 v1.1 【異界空間】 Activation, Matthew Roll & Slot-10 Execution
+// =========================================================================
+const OTHERWORLD_DOMAIN_NAMES = {
+  mirror: '異界空間．鏡影',
+  folklore: '異界空間．怪談',
+  maze: '異界空間．迷域',
+};
+function getOtherworldDomainCandidates(player) {
+  if (!player || player.trait !== 'otherworld' || player.otherworld.domainUsed) return [];
+  const { mirror, rule, endless } = player.otherworld;
+  const maxVal = Math.max(mirror, rule, endless);
+  if (maxVal < 5) return [];
+  const out = [];
+  if (mirror === maxVal) out.push('mirror');
+  if (rule === maxVal) out.push('folklore');
+  if (endless === maxVal) out.push('maze');
+  return out;
+}
+function activateOtherworldDomain(match, ownerPid, domainType, trigger = 'full_hand') {
+  const owner = match.players[ownerPid];
+  const oppPid = ownerPid === 'p1' ? 'p2' : 'p1';
+  const opp = match.players[oppPid];
+  const rng = match.rng || Math.random;
+  const logs = match.roundStartLogs || (match.roundStartLogs = []);
+
+  // 1. Clear ALL 【汙染】 marks on both players (all zones)
+  clearAllPollutionOnPlayer(owner);
+  clearAllPollutionOnPlayer(opp);
+
+  owner.otherworld.domainUsed = true;
+  owner.otherworld.pendingDesperateLock = false;
+
+  const stacks =
+    domainType === 'mirror'
+      ? owner.otherworld.mirror
+      : domainType === 'folklore'
+        ? owner.otherworld.rule
+        : owner.otherworld.endless;
+  const tier = Math.max(1, Math.min(4, Math.floor(stacks / 5)));
+
+  // 2. Build domain-specific structures
+  let shadows = 0;
+  let tabooCards = [];
+  let mazeSlots = [];
+
+  if (domainType === 'mirror') {
+    shadows = tier;
+  } else if (domainType === 'folklore') {
+    // v1.1 Q3: Union of BASE cards actually present in p1 & p2 initial 60-card decklists!
+    const baseUnion = new Set();
+    for (const pl of [owner, opp]) {
+      for (const [cid, cnt] of Object.entries(pl.deckList || {})) {
+        if (cnt > 0 && CARDS[cid]?.isBase) baseUnion.add(cid);
+      }
+    }
+    const pool = Array.from(baseUnion);
+    shuffleInPlace(pool, rng);
+    tabooCards = pool.slice(0, Math.min(tier, pool.length));
+  } else if (domainType === 'maze') {
+    const slotPool = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    shuffleInPlace(slotPool, rng);
+    mazeSlots = slotPool.slice(0, tier).sort((a, b) => a - b);
+  }
+
+  match.otherworldDomain = {
+    ownerPid,
+    type: domainType,
+    tier,
+    totalSlots: 10,
+    elapsedSlots: 0,
+    shadows,
+    tabooCards,
+    mazeSlots,
+  };
+
+  // 3. Condition 2 desperate penalty (+5 resentment to owner)
+  if (trigger === 'desperate') {
+    owner.otherworld.resentment += 5;
+  }
+
+  // 4. Round bonus resentment to opponent (>=5: +1, >=10: +1 more = +2 total)
+  let roundBonus = 0;
+  if (match.round >= 5) roundBonus += 1;
+  if (match.round >= 10) roundBonus += 1;
+  if (roundBonus > 0) {
+    opp.otherworld.resentment += roundBonus;
+  }
+
+  // 5. Convert ALL 【怨念】 1:1 into 【苦痛】 on both players
+  owner.otherworld.pain += owner.otherworld.resentment;
+  owner.otherworld.resentment = 0;
+  opp.otherworld.pain += opp.otherworld.resentment;
+  opp.otherworld.resentment = 0;
+
+  // 6. Owner base opening pain: fixed +3 (v1.1)
+  owner.otherworld.pain += 3;
+
+  // 7. Floor check (0 -> 1)
+  if (owner.otherworld.pain <= 0) owner.otherworld.pain = 1;
+  if (opp.otherworld.pain <= 0) opp.otherworld.pain = 1;
+
+  const extraDetail =
+    domainType === 'mirror'
+      ? `召喚 ${shadows} 隻「鏡中影魔」`
+      : domainType === 'folklore'
+        ? `公開禁忌牌：${tabooCards.map((id) => `《${CARDS[id]?.name || id}》`).join('、')}`
+        : `公開【迷航】格：${mazeSlots.map((s) => `第 ${s + 1} 格`).join('、')}`;
+
+  logs.push({
+    kind: 'otherworld',
+    text: `${owner.name} 展開【${OTHERWORLD_DOMAIN_NAMES[domainType]}】（持續 10 行動｜${extraDetail}）！雙方【苦痛】起手：${owner.name} ${owner.otherworld.pain} 層 vs ${opp.name} ${opp.otherworld.pain} 層${
+      trigger === 'desperate' ? '（絕境代價 +5 怨念）' : ''
+    }${roundBonus > 0 ? `（輪次加碼敵 +${roundBonus} 怨念）` : ''}`,
+  });
+
+  match.pendingOtherworldChoice = null;
+}
+
+function rollMatthewTarget(owner, opp, rng) {
+  const sum = owner.otherworld.pain + opp.otherworld.pain;
+  const pOwner = sum > 0 ? owner.otherworld.pain / sum : 0.5;
+  return rng() < pOwner ? owner : opp;
+}
+
+function enforcePainFloor(player, logs) {
+  if (player.otherworld.pain <= 0) {
+    player.otherworld.pain = 1;
+    logs.push({
+      kind: 'otherworld',
+      text: `${player.name}【苦痛】歸零觸發保底機制，立即補回 1 層！`,
+    });
+  }
+}
+
 // Resolve a single slot (0..4) simultaneously for p1 and p2
 function resolveSlot(match, slotIdx) {
+  activeSlotDmgTracker = { p1: false, p2: false };
+  activeMatchRef = match;
+  try {
+    return resolveSlotInner(match, slotIdx);
+  } finally {
+    activeSlotDmgTracker = null;
+    activeMatchRef = null;
+  }
+}
+
+function resolveSlotInner(match, slotIdx) {
   const rng = match.rng;
   const { p1, p2 } = match.players;
   const o1 = match.placements.p1[slotIdx];
@@ -1881,6 +2194,7 @@ function resolveSlot(match, slotIdx) {
       guardActive: false,
       dodgeActive: false,
       shieldElement: null,
+      shieldElements: [],
       invincibleBasic: false,
       invincibleFull: false,
       defenseFruit: null, // { mode: 'physical'|element, blockedDmg: 0 }
@@ -1994,6 +2308,53 @@ function resolveSlot(match, slotIdx) {
   // =========================================================================
   // STEP 1: Action Nullification, Judgement Collision, 聖人 Purify/墮化, 無敵, 天傾, 時序 【因】 Repay
   // =========================================================================
+
+  // 1a-0. 異界一 Step 1: Track played cards for round transmission, 三色標記轉化, & 敵方汙染牌 +1【怨念】
+  if (!match.owRoundTracker) {
+    match.owRoundTracker = {
+      p1: { pollutedPlayed: 0, playedDeckCards: [] },
+      p2: { pollutedPlayed: 0, playedDeckCards: [] },
+    };
+  }
+  const OW_COLOR_MAP = {
+    mirror: { field: 'mirror', label: '鏡面', evoName: '汙染．鏡影' },
+    define: { field: 'rule', label: '定義', evoName: '汙染．規則' },
+    chaos: { field: 'endless', label: '混亂', evoName: '汙染．無盡' },
+  };
+  for (const pid of ['p1', 'p2']) {
+    const c = ctx[pid];
+    const p = c.player;
+    const isDerived = Boolean(CARDS[c.cardId]?.isDerived);
+    if (!isDerived) {
+      match.owRoundTracker[pid].playedDeckCards.push(c.card);
+      if (c.card.polluted) match.owRoundTracker[pid].pollutedPlayed += 1;
+    }
+
+    // 三色標記轉化: 【異界一】 plays card with BOTH polluted AND owColor
+    if (p.trait === 'otherworld' && c.card.polluted && c.card.owColor && OW_COLOR_MAP[c.card.owColor]) {
+      const info = OW_COLOR_MAP[c.card.owColor];
+      c.card.owColor = null;
+      if (p.otherworld[info.field] < 20) {
+        p.otherworld[info.field] += 1;
+      }
+      logs.push({
+        kind: 'otherworld',
+        text: `${p.name} 打出【汙染＋${info.label}】《${CARDS[c.cardId].name}》，轉化獲得 +1【${info.evoName}】（共 ${p.otherworld[info.field]} 層）`,
+      });
+    }
+
+    // Enemy playing a polluted card gains +1 【怨念】!
+    const pollutedByOpp =
+      c.card.polluted &&
+      ((c.card.pollutedBy && c.card.pollutedBy !== pid) || (!c.card.pollutedBy && p.trait !== 'otherworld'));
+    if (pollutedByOpp) {
+      p.otherworld.resentment += 1;
+      logs.push({
+        kind: 'otherworld',
+        text: `${p.name} 打出【汙染】牌《${CARDS[c.cardId].name}》，自身累積 +1【怨念】（共 ${p.otherworld.resentment} 層）`,
+      });
+    }
+  }
 
   // 1a. Judgement Collision check (both players have 審判一 & same judgement slot)
   if (
@@ -2251,7 +2612,9 @@ function resolveSlot(match, slotIdx) {
         c.dodgeActive = true;
       }
     } else if (c.cardId === 'element_shield') {
-      c.shieldElement = c.order.shieldElement || 'fire';
+      const elems = getOrderShieldElements(c.order);
+      c.shieldElements = elems.length > 0 ? elems : ['fire'];
+      c.shieldElement = c.shieldElements[0];
     }
 
     // 時序一 《防禦．果》 attachment (0-action)
@@ -2453,6 +2816,46 @@ function resolveSlot(match, slotIdx) {
         kind: 'dream',
         text: `${p.name} 施放《夢，該醒了》！消耗敵方 ${dist} 擾夢與自身 ${slp} 睡意，造成 ${fmtNum(raw)} 點無視防閃盾暗傷！`,
       });
+    } else if (c.cardId === 'pollution_spread') {
+      c.didActiveAttack = true;
+      c.attack = {
+        rawBase: 3,
+        element: 'poison',
+        undodgeable: false,
+        ignoreDarkShield: false,
+        isHandCard: true,
+        source: 'pollution_spread',
+      };
+    } else if (c.cardId === 'end_is_near') {
+      c.didActiveAttack = true;
+      let elem = 'physical';
+      let rawBase = 1;
+      let waterHeal = 0;
+      let isLightningEnchant = false;
+      if (p.enchant && p.enchant.stacks > 0) {
+        elem = p.enchant.element;
+        const st = p.enchant.stacks;
+        if (elem === 'fire') rawBase = 1 + 2 * st;
+        else if (elem === 'water') {
+          rawBase = 1 + st;
+          waterHeal = st;
+          if (p.hp < p.maxHp) c.didActiveHeal = true;
+        } else if (elem === 'lightning') {
+          rawBase = 1 + st;
+          isLightningEnchant = true;
+        }
+        p.enchant = null;
+      }
+      c.attack = {
+        rawBase,
+        element: elem,
+        undodgeable: false,
+        ignoreDarkShield: false,
+        isHandCard: true,
+        source: 'end_is_near',
+        waterHeal,
+        isLightningEnchant,
+      };
     } else if (c.cardId === 'divine_smite') {
       c.didActiveAttack = true;
       c.attack = {
@@ -2699,6 +3102,7 @@ function resolveSlot(match, slotIdx) {
     // Step 4b: Active Defense checks (無敵, 防禦, 防禦．果, 閃避, 屬性盾)
     let blocked = false;
     let blockedReason = '';
+    let blockedByKind = '';
     let guardPierceRatio = 0; // 白虎．婁 10% pierce against Guard
 
     if (!atk.ignoreAllActiveDefenses) {
@@ -2706,9 +3110,11 @@ function resolveSlot(match, slotIdx) {
       if (ec.invincibleFull) {
         blocked = true;
         blockedReason = '《無敵》（全免）';
+        blockedByKind = 'invincible';
       } else if (ec.invincibleBasic && atk.element === 'physical') {
         blocked = true;
         blockedReason = '《無敵》（物理免疫）';
+        blockedByKind = 'invincible';
       }
 
       // 2) 時序一 《防禦．果》
@@ -2723,6 +3129,7 @@ function resolveSlot(match, slotIdx) {
           } else {
             blocked = true;
             blockedReason = `《防禦．果》`;
+            blockedByKind = 'defense_fruit';
             const estDmg = cleanNum(preDefDmg * getPassiveDefensePercentMult(def, atk.element, false));
             df.blockedDmg = cleanNum(df.blockedDmg + estDmg);
           }
@@ -2739,6 +3146,7 @@ function resolveSlot(match, slotIdx) {
           } else {
             blocked = true;
             blockedReason = '《防禦》';
+            blockedByKind = 'guard';
           }
           if (xwBlocksWater) {
             const healed = applyHeal(def, 1);
@@ -2749,8 +3157,8 @@ function resolveSlot(match, slotIdx) {
         }
       }
 
-      // 4) Base 《屬性盾》 (enhanced to 35% reflect in 夢貘一 sleep / deep_sleep)
-      if (!blocked && ec.shieldElement && ec.shieldElement === atk.element) {
+      // 4) Base 《屬性盾》 (supports multi-element for 異界一 【汙染．無盡】 & 35% reflect in 夢貘一)
+      if (!blocked && ec.shieldElements.includes(atk.element)) {
         if (atk.element === 'dark' && atk.ignoreDarkShield) {
           logs.push({ kind: 'moon', text: `${p.name} 暗傷直接穿透 ${def.name} 暗屬性盾（不擋不反傷）！` });
         } else if (
@@ -2762,9 +3170,10 @@ function resolveSlot(match, slotIdx) {
           logs.push({ kind: 'constellation', text: `${p.name}【東宮．青龍】20% 木傷破盾觸發！穿透木屬性盾` });
         } else {
           blocked = true;
+          blockedByKind = 'element_shield';
           ec.shieldBlockedMatching = true;
           const refRate = ec.dreamWasEnhancedAtStart ? 0.35 : 0.1;
-          blockedReason = `${ec.dreamWasEnhancedAtStart ? '強化' : ''}${ELEMENTS[ec.shieldElement].name}盾`;
+          blockedReason = `${ec.dreamWasEnhancedAtStart ? '強化' : ''}${ELEMENTS[atk.element].name}盾`;
           const reflectAmt = cleanNum(preDefDmg * refRate);
           if (reflectAmt > 0) {
             pendingReflects.push({ targetPid: pid, attackerPid: oppOf[pid], amount: reflectAmt, rate: refRate });
@@ -2784,6 +3193,7 @@ function resolveSlot(match, slotIdx) {
           });
           if (rng() < dodgeRate) {
             blocked = true;
+            blockedByKind = 'dodge';
             blockedReason = `《閃避》（${(dodgeRate * 100).toFixed(1)}%）`;
           } else {
             logs.push({
@@ -2809,6 +3219,19 @@ function resolveSlot(match, slotIdx) {
         kind: 'defense',
         text: `${def.name} 以${blockedReason}完全擋下 ${p.name} 的${ELEMENTS[atk.element].name}攻擊！`,
       });
+      // 異界一 《汙染蔓延》反汙染：被毒屬性盾或閃避擋下且不在空間內 → 立即汙染敵方該張防禦牌！
+      if (
+        atk.source === 'pollution_spread' &&
+        !match.otherworldDomain &&
+        (blockedByKind === 'element_shield' || blockedByKind === 'dodge')
+      ) {
+        ec.card.polluted = true;
+        ec.card.pollutedBy = pid;
+        logs.push({
+          kind: 'otherworld',
+          text: `${p.name}《汙染蔓延》反汙染觸發！${def.name} 的《${CARDS[ec.cardId].name}》被附加【汙染】標記！`,
+        });
+      }
       // 善惡一 【惡魔／魔界之主】 >= 10 血池 when attack blocked/dodged: permanently -1 enemy MaxHP!
       if (
         p.trait === 'virtue_sin' &&
@@ -2889,9 +3312,9 @@ function resolveSlot(match, slotIdx) {
         }
       }
 
-      // 玄武 summon flat DR (only if not under 破甲)
+      // 玄武 summon flat DR (only if not under 破甲 & not inside 【異界空間】)
       if (def.trait === 'constellation') {
-        const xwSpirit = getSpirit(def, 'xuanwu');
+        const xwSpirit = !match.otherworldDomain ? getSpirit(def, 'xuanwu') : null;
         if (xwSpirit && !hadControl[oppOf[pid]].armorBreak) {
           const prob = xwSpirit.heaven ? 0.8 : 0.5;
           if (rng() < prob) {
@@ -2911,7 +3334,21 @@ function resolveSlot(match, slotIdx) {
       }
 
       // Passive % DR / Vulnerability
-      const defMult = getPassiveDefensePercentMult(def, atk.element, false);
+      let defMult = getPassiveDefensePercentMult(def, atk.element, false);
+      // 異界一 v1.1 【汙染．無盡】 >2 層：打出《屬性盾》未擋到對應屬性時，額外乘法減傷 4%/層（上限 40%）
+      if (
+        def.trait === 'otherworld' &&
+        def.otherworld.endless > 2 &&
+        ec.shieldElements.length > 0 &&
+        !atk.ignoreAllActiveDefenses
+      ) {
+        const endlessDr = Math.min(0.4, (def.otherworld.endless - 2) * 0.04);
+        defMult *= 1 - endlessDr;
+        logs.push({
+          kind: 'otherworld',
+          text: `${def.name}【汙染．無盡】《屬性盾》未擋減傷 -${Math.round(endlessDr * 100)}% 生效！`,
+        });
+      }
       finalDmg = cleanNum(finalDmg * defMult);
 
       // 善惡一 【血池】 flat + floor(bloodPool / 10) AFTER % multipliers
@@ -2936,7 +3373,7 @@ function resolveSlot(match, slotIdx) {
     c.dealtAttackDmg = cleanNum(c.dealtAttackDmg + dealt);
     if (dealt > 0 && atk.isHandCard) {
       ec.directEnemyCardDmgTaken = cleanNum(ec.directEnemyCardDmgTaken + dealt);
-      if (ec.shieldElement && ec.shieldElement !== atk.element) {
+      if (ec.shieldElements.length > 0 && !ec.shieldElements.includes(atk.element)) {
         ec.nonMatchingShieldDirectDmg = cleanNum(ec.nonMatchingShieldDirectDmg + dealt);
       }
     }
@@ -2945,6 +3382,23 @@ function resolveSlot(match, slotIdx) {
       kind: 'damage',
       text: `${p.name}《${CARDS[c.cardId].name}》對 ${def.name} 造成 ${fmtNum(dealt)} 點${ELEMENTS[atk.element].name}傷害！`,
     });
+
+    // 異界一 《終焉將至》: Final actual HP damage >= 5 -> +1 【怨念】 (or +1 【苦痛】 inside 【異界空間】)
+    if (atk.source === 'end_is_near' && dealt >= 5) {
+      if (match.otherworldDomain) {
+        def.otherworld.pain += 1;
+        logs.push({
+          kind: 'otherworld',
+          text: `${p.name}《終焉將至》實傷達 ${fmtNum(dealt)}（≥5），空間內為 ${def.name} 附加 +1【苦痛】（共 ${def.otherworld.pain}）！`,
+        });
+      } else {
+        def.otherworld.resentment += 1;
+        logs.push({
+          kind: 'otherworld',
+          text: `${p.name}《終焉將至》實傷達 ${fmtNum(dealt)}（≥5），為 ${def.name} 附加 +1【怨念】（共 ${def.otherworld.resentment}）！`,
+        });
+      }
+    }
 
     if (dealt > 0) {
       // 月華一 弦月《蝕月禁典》 permanently reduce enemy MaxHP by 10% of actual dmg
@@ -2984,8 +3438,8 @@ function resolveSlot(match, slotIdx) {
             });
           }
         }
-        // 白虎: physical hit > 0 => follow-up 2 (天靈 4) phys + 1 四象金
-        if (atk.element === 'physical') {
+        // 白虎: physical hit > 0 => follow-up 2 (天靈 4) phys + 1 四象金 (disabled inside 【異界空間】)
+        if (atk.element === 'physical' && !match.otherworldDomain) {
           const bhSpirit = getSpirit(p, 'baihu');
           if (bhSpirit) {
             const fBase = bhSpirit.heaven ? 4 : 2;
@@ -3086,8 +3540,8 @@ function resolveSlot(match, slotIdx) {
     const opp = c.enemy;
     const ec = ctx[oppOf[pid]];
 
-    // 星宿一 active spirits: 青龍 & 朱雀
-    if (p.trait === 'constellation') {
+    // 星宿一 active spirits: 青龍 & 朱雀 (disabled inside 【異界空間】)
+    if (p.trait === 'constellation' && !match.otherworldDomain) {
       const ql = getSpirit(p, 'qinglong');
       if (ql) {
         const ch = ql.heaven ? 0.3 : 0.2;
@@ -3118,8 +3572,8 @@ function resolveSlot(match, slotIdx) {
     // 善惡一: Demon co-op (when dealtAttackDmg > 0), 聖光 2 Light, 惡魔自殘
     if (p.trait === 'virtue_sin' && !c.nullified) {
       const vs = p.virtueSin;
-      // Demon co-op
-      if (vs.state === 'demon_lord' && c.dealtAttackDmg > 0 && vs.demons.length > 0) {
+      // Demon co-op (disabled inside 【異界空間】)
+      if (vs.state === 'demon_lord' && !match.otherworldDomain && c.dealtAttackDmg > 0 && vs.demons.length > 0) {
         for (const dm of vs.demons) {
           if (dm.id === 'soul_hound') {
             dealPassiveDamage(p, opp, 1, 'dark', {
@@ -3255,11 +3709,20 @@ function resolveSlot(match, slotIdx) {
             });
           }
         } else {
-          const healVal = c.totalDmgTaken >= 1 ? 1 : 2;
+          let healVal = c.totalDmgTaken >= 1 ? 1 : 2;
+          let owNote = '';
+          // 異界一 v1.1 【汙染．規則】: +1 per stack, single-heal cap = 4 HP!
+          if (p.trait === 'otherworld' && p.otherworld.rule > 0) {
+            const boosted = Math.min(4, healVal + p.otherworld.rule);
+            if (boosted > healVal) {
+              owNote = `（規則強化至 ${boosted}）`;
+              healVal = boosted;
+            }
+          }
           const healed = applyHeal(p, healVal);
           logs.push({
             kind: 'heal',
-            text: `${p.name}《治療》${c.totalDmgTaken >= 1 ? '（受 ≥1 傷減半）' : ''}回復 ${fmtNum(healed)} 血`,
+            text: `${p.name}《治療》${c.totalDmgTaken >= 1 ? '（受 ≥1 傷減半）' : ''}${owNote}回復 ${fmtNum(healed)} 血`,
           });
         }
       } else if (c.cardId === 'dream_big_heal') {
@@ -3496,7 +3959,7 @@ function resolveSlot(match, slotIdx) {
         } else if (ec.guardActive && (elem === 'physical' || (opp.trait === 'constellation' && opp.constellation.palace === 'xuanwu' && elem === 'water'))) {
           blocked = true;
           blockSrc = '《防禦》';
-        } else if (ec.shieldElement && ec.shieldElement === elem) {
+        } else if (ec.shieldElements.includes(elem)) {
           blocked = true;
           ec.shieldBlockedMatching = true;
           if (ec.dreamWasEnhancedAtStart) {
@@ -4114,6 +4577,138 @@ function resolveSlot(match, slotIdx) {
     }
   }
 
+  // 10d. 異界一 v1.1 【異界空間】 Single-Sided Pain Transfer, Domain Mechanics & Slot-10 Finale!
+  if (match.otherworldDomain) {
+    const dom = match.otherworldDomain;
+    const owner = players[dom.ownerPid];
+    const opp = players[oppOf[dom.ownerPid]];
+    const domainSlotIdx = dom.elapsedSlots;
+
+    // Step 5: Single-sided real HP dmg transfer (1 pain) or mutual real HP dmg (+1 pain each)
+    const p1Hit = Boolean(activeSlotDmgTracker?.p1);
+    const p2Hit = Boolean(activeSlotDmgTracker?.p2);
+    if (p1Hit && !p2Hit) {
+      p1.otherworld.pain -= 1;
+      p2.otherworld.pain += 1;
+      logs.push({
+        kind: 'otherworld',
+        text: `${p1.name} 單方面造傷，將 1 層【苦痛】轉移給 ${p2.name}（${p1.otherworld.pain} : ${p2.otherworld.pain}）`,
+      });
+      enforcePainFloor(p1, logs);
+    } else if (p2Hit && !p1Hit) {
+      p2.otherworld.pain -= 1;
+      p1.otherworld.pain += 1;
+      logs.push({
+        kind: 'otherworld',
+        text: `${p2.name} 單方面造傷，將 1 層【苦痛】轉移給 ${p1.name}（${p2.otherworld.pain} : ${p1.otherworld.pain}）`,
+      });
+      enforcePainFloor(p2, logs);
+    } else if (p1Hit && p2Hit) {
+      p1.otherworld.pain += 1;
+      p2.otherworld.pain += 1;
+      logs.push({
+        kind: 'otherworld',
+        text: `雙方於空間內互傷，雙方各附加 +1【苦痛】（${p1.otherworld.pain} : ${p2.otherworld.pain}）！`,
+      });
+    }
+
+    // Step 6: Domain-Exclusive Pain Generation
+    if (dom.type === 'mirror') {
+      for (let s = 0; s < dom.shadows; s++) {
+        if (rng() < 0.5) {
+          const victim = rollMatthewTarget(owner, opp, rng);
+          victim.otherworld.pain += 1;
+          logs.push({
+            kind: 'otherworld',
+            text: `鏡中影魔 #${s + 1} 發動攻擊！依馬太機率為 ${victim.name} 附加 +1【苦痛】（現 ${victim.otherworld.pain}）`,
+          });
+        }
+      }
+    } else if (dom.type === 'folklore') {
+      for (const pid of ['p1', 'p2']) {
+        if (!ctx[pid].nullified && dom.tabooCards.includes(ctx[pid].cardId)) {
+          const victim = rollMatthewTarget(owner, opp, rng);
+          victim.otherworld.pain += 1;
+          logs.push({
+            kind: 'otherworld',
+            text: `${players[pid].name} 觸犯禁忌《${CARDS[ctx[pid].cardId].name}》！依馬太機率為 ${victim.name} 附加 +1【苦痛】（現 ${victim.otherworld.pain}）`,
+          });
+        }
+      }
+    } else if (dom.type === 'maze') {
+      if (dom.mazeSlots.includes(domainSlotIdx)) {
+        const victim = rollMatthewTarget(owner, opp, rng);
+        victim.otherworld.pain += 3;
+        logs.push({
+          kind: 'otherworld',
+          text: `空間第 ${domainSlotIdx + 1} 格【迷航】觸發！單次馬太判定為 ${victim.name} 一次性附加 +3【苦痛】（現 ${victim.otherworld.pain}）！`,
+        });
+      }
+    }
+
+    // Step 7: Advance domain counter & check Slot 10 Finale!
+    dom.elapsedSlots += 1;
+    if (dom.elapsedSlots >= dom.totalSlots) {
+      logs.push({
+        kind: 'otherworld',
+        text: `【${OTHERWORLD_DOMAIN_NAMES[dom.type]}】10 個行動結束！執行【苦痛】絕對穿透暗傷大結算：`,
+      });
+      for (const pl of [p1, p2]) {
+        const stacks = pl.otherworld.pain;
+        pl.otherworld.pain = 0;
+        const per = stacks >= 20 ? 4 : 2;
+        const dmg = stacks * per;
+        pl.hp = cleanNum(pl.hp - dmg);
+        logs.push({
+          kind: 'damage',
+          text: `${pl.name} 清除 ${stacks} 層【苦痛】${stacks >= 20 ? '（≥20 層翻倍！）' : ''}，承受 ${dmg} 點絕對穿透暗傷（血量 → ${fmtNum(pl.hp)}）`,
+        });
+      }
+
+      match.otherworldDomain = null;
+
+      // Double Negative HP / Victory Ruling (takes precedence over Chronos SoulBar per FAQ Q6!)
+      const p1Dead = p1.hp <= 0 || p1.maxHp <= 0;
+      const p2Dead = p2.hp <= 0 || p2.maxHp <= 0;
+      if (p1Dead && p2Dead) {
+        match.phase = 'finished';
+        if (p1.hp > p2.hp) {
+          match.winner = 'p1';
+          match.winReason = `【異界空間】大結算雙方皆 ≤ 0 血：${p1.name}（${fmtNum(p1.hp)}）高於 ${p2.name}（${fmtNum(p2.hp)}），${p1.name} 獲勝！`;
+        } else if (p2.hp > p1.hp) {
+          match.winner = 'p2';
+          match.winReason = `【異界空間】大結算雙方皆 ≤ 0 血：${p2.name}（${fmtNum(p2.hp)}）高於 ${p1.name}（${fmtNum(p1.hp)}），${p2.name} 獲勝！`;
+        } else {
+          match.winner = 'draw';
+          match.winReason = `【異界空間】大結算雙方血量同為 ${fmtNum(p1.hp)}，判定平手！`;
+        }
+        logs.push({ kind: 'system', text: match.winReason });
+      } else if (p1Dead) {
+        match.phase = 'finished';
+        match.winner = 'p2';
+        match.winReason = `【異界空間】大結算後 ${p1.name} 生命值歸零（${fmtNum(p1.hp)}），${p2.name} 獲勝！`;
+        logs.push({ kind: 'system', text: match.winReason });
+      } else if (p2Dead) {
+        match.phase = 'finished';
+        match.winner = 'p1';
+        match.winReason = `【異界空間】大結算後 ${p2.name} 生命值歸零（${fmtNum(p2.hp)}），${p1.name} 獲勝！`;
+        logs.push({ kind: 'system', text: match.winReason });
+      } else {
+        // Both survived! Clear owner's evolution stacks and remaining 3-color marks across all zones
+        owner.otherworld.mirror = 0;
+        owner.otherworld.rule = 0;
+        owner.otherworld.endless = 0;
+        clearAllOwColorsOnPlayer(owner);
+        logs.push({
+          kind: 'otherworld',
+          text: `雙方於【異界空間】大結算後存活！同步清除 ${owner.name} 所有三系進化層數與剩餘三色標記，回歸常態。`,
+        });
+      }
+      report.hpAfter = { p1: p1.hp, p2: p2.hp };
+      return report;
+    }
+  }
+
   // Final death/revive check after end-of-slot passive damage!
   resolveRevivesAndDeath(match, logs);
 
@@ -4129,6 +4724,10 @@ function startNewRound(match) {
   match.currentSlotIndex = 0;
   match.slotReports = [];
   match.placements = { p1: null, p2: null };
+  match.owRoundTracker = {
+    p1: { pollutedPlayed: 0, playedDeckCards: [] },
+    p2: { pollutedPlayed: 0, playedDeckCards: [] },
+  };
 
   const roundLogs = [];
 
@@ -4179,18 +4778,71 @@ function startNewRound(match) {
       }
     }
 
-    // Draw 10 open hand cards
-    p.hand = [];
-    drawCards(p, 10, match.rng);
+    // Draw up to 10 open hand cards (preserving any enemy retained 【汙染】 cards!)
+    const needDraw = Math.max(0, 10 - p.hand.length);
+    if (needDraw > 0) {
+      drawCards(p, needDraw, match.rng);
+    }
   }
 
   match.roundStartLogs = roundLogs;
+
+  // 異界一 v1.1: Check Condition 2 (Desperate Lock from last round) first, then Condition 1 (Enemy 10-card full polluted hand)
+  if (!match.otherworldDomain && !match.pendingOtherworldChoice) {
+    for (const pid of ['p1', 'p2']) {
+      const p = match.players[pid];
+      if (p.trait === 'otherworld' && p.otherworld.pendingDesperateLock) {
+        const cands = getOtherworldDomainCandidates(p);
+        if (cands.length === 1) {
+          activateOtherworldDomain(match, pid, cands[0], 'desperate');
+          break;
+        } else if (cands.length > 1) {
+          match.pendingOtherworldChoice = { ownerPid: pid, trigger: 'desperate', candidates: cands };
+          match.phase = 'choose_otherworld';
+          return;
+        }
+      }
+    }
+  }
+  if (!match.otherworldDomain && !match.pendingOtherworldChoice) {
+    for (const pid of ['p1', 'p2']) {
+      const p = match.players[pid];
+      const opp = match.players[pid === 'p1' ? 'p2' : 'p1'];
+      if (
+        p.trait === 'otherworld' &&
+        !p.otherworld.domainUsed &&
+        opp.hand.length === 10 &&
+        opp.hand.every((c) => c.polluted)
+      ) {
+        const cands = getOtherworldDomainCandidates(p);
+        if (cands.length === 1) {
+          activateOtherworldDomain(match, pid, cands[0], 'full_hand');
+          break;
+        } else if (cands.length > 1) {
+          match.pendingOtherworldChoice = { ownerPid: pid, trigger: 'full_hand', candidates: cands };
+          match.phase = 'choose_otherworld';
+          return;
+        }
+      }
+    }
+  }
 
   // Check if any player needs to declare NEXT round's judgement domain (審判一)
   const needsJudgementDeclare = ['p1', 'p2'].some(
     (pid) => match.players[pid].trait === 'judgement' && match.players[pid].judgement.nextSlot === null
   );
   match.phase = needsJudgementDeclare ? 'declare_judgement' : 'placement';
+}
+function chooseOtherworldDomain(match, pid, domainType) {
+  const pending = match.pendingOtherworldChoice;
+  if (!pending || pending.ownerPid !== pid) return false;
+  if (!pending.candidates.includes(domainType)) return false;
+  activateOtherworldDomain(match, pid, domainType, pending.trigger);
+  const needsJudgementDeclare = ['p1', 'p2'].some(
+    (id) => match.players[id].trait === 'judgement' && match.players[id].judgement.nextSlot === null
+  );
+  match.phase = needsJudgementDeclare ? 'declare_judgement' : 'placement';
+  return true;
 }
 function declareNextJudgement(match, pid, slotIndex, theme) {
   const p = match.players[pid];
@@ -4357,10 +5009,67 @@ function finalizeRound(match) {
   for (const pid of ['p1', 'p2']) {
     const p = match.players[pid];
     const opp = match.players[pid === 'p1' ? 'p2' : 'p1'];
-    // Remaining unplayed hand cards move to discard
+
+    // 異界一 v1.1: Outside 【異界空間】, apply Pollution Transmission (3->1, 4->2, 5->3)
+    if (!match.otherworldDomain && p.trait === 'otherworld' && match.owRoundTracker) {
+      const playedPolluted = match.owRoundTracker[pid]?.pollutedPlayed || 0;
+      const transmitCount = playedPolluted >= 5 ? 3 : playedPolluted === 4 ? 2 : playedPolluted === 3 ? 1 : 0;
+      if (transmitCount > 0) {
+        const oppPlayed = [...(match.owRoundTracker[opp.id]?.playedDeckCards || [])];
+        shuffleInPlace(oppPlayed, match.rng);
+        const targets = oppPlayed.slice(0, Math.min(transmitCount, oppPlayed.length));
+        for (const tc of targets) {
+          tc.polluted = true;
+          tc.pollutedBy = pid;
+        }
+        if (targets.length > 0) {
+          lastReportLogs.push({
+            kind: 'otherworld',
+            text: `${p.name} 本輪打出 ${playedPolluted} 張【汙染】牌，傳染使 ${opp.name} ${targets.length} 張打出牌附著【汙染】（${targets.map((c) => `《${CARDS[c.cardId]?.name || c.cardId}》`).join('、')}）`,
+          });
+        }
+      }
+    }
+
+    // Remaining unplayed hand cards destination:
     if (p.hand.length > 0) {
-      p.discard.push(...p.hand);
-      p.hand = [];
+      if (!match.otherworldDomain && p.trait === 'otherworld') {
+        // 異界一: Unplayed hand cards get 【汙染】 and reshuffle straight back into deck!
+        for (const c of p.hand) {
+          if (!c.polluted) {
+            c.polluted = true;
+            c.pollutedBy = pid;
+          }
+        }
+        p.deck.push(...p.hand);
+        shuffleInPlace(p.deck, match.rng);
+        lastReportLogs.push({
+          kind: 'otherworld',
+          text: `${p.name} 未打出的 ${p.hand.length} 張手牌全數附著【汙染】並重洗回牌庫（牌庫 ${p.deck.length} 張）`,
+        });
+        p.hand = [];
+      } else if (!match.otherworldDomain) {
+        // Enemy of 異界一: Unplayed 【汙染】 cards STAY in hand! Non-polluted go to discard.
+        const retained = [];
+        for (const c of p.hand) {
+          if (c.polluted) {
+            retained.push(c);
+          } else {
+            p.discard.push(c);
+          }
+        }
+        if (retained.length > 0) {
+          lastReportLogs.push({
+            kind: 'otherworld',
+            text: `${p.name} 未打出的 ${retained.length} 張【汙染】手牌滯留手牌中（下輪補抽至滿 10 張）`,
+          });
+        }
+        p.hand = retained;
+      } else {
+        // Inside 【異界空間】: normal discard
+        p.discard.push(...p.hand);
+        p.hand = [];
+      }
     }
     p.judgement.derivedHand = [];
 
@@ -4441,6 +5150,14 @@ function triggerDemonGateAction(match, pid) {
 
 
 // ===== src/ai/bot.js =====
+function aiChooseOtherworldDomain(match, pid) {
+  const pending = match.pendingOtherworldChoice;
+  if (!pending || pending.ownerPid !== pid) return null;
+  const cands = pending.candidates || [];
+  if (cands.includes('mirror')) return 'mirror';
+  if (cands.includes('maze')) return 'maze';
+  return cands[0] || 'mirror';
+}
 function aiDeclareNextJudgement(match, pid) {
   const rng = match.rng || Math.random;
   const enemy = match.players[pid === 'p1' ? 'p2' : 'p1'];
@@ -4467,6 +5184,9 @@ function guessEnemyPrimaryElement(enemy) {
     if (enemy.constellation.palace === 'qinglong') return 'wood';
     if (enemy.constellation.palace === 'xuanwu') return 'water';
     if (enemy.constellation.palace === 'zhuque') return 'fire';
+  }
+  if (enemy.trait === 'otherworld' && hand.some((c) => c.cardId === 'pollution_spread')) {
+    return 'poison';
   }
   let best = 'fire';
   let bestVal = 0;
@@ -4558,6 +5278,28 @@ function aiBuildPlacement(match, pid) {
     if (id === 'time_flaw') score += 5.0;
     if (id === 'armor_break' || id === 'shackle') score += 2.2;
     if (id === 'purify') score += enemy.hand.some((c) => ['armor_break', 'shackle', 'time_flaw'].includes(c.cardId)) ? 3.0 : 0.8;
+
+    // 異界一 priorities
+    if (id === 'pollution_spread') score += !match.otherworldDomain ? 5.6 : 4.2;
+    if (id === 'end_is_near') score += pool.some((c) => c.cardId === 'fire_enchant') ? 5.0 : 2.2;
+    if (p.trait === 'otherworld') {
+      if (!match.otherworldDomain) {
+        if (card.polluted && card.owColor) score += 6.0;
+        else if (card.polluted) score += 4.0;
+        else if (card.owColor) score -= 2.2; // deliberately hold unpolluted colored cards to reshuffle & pollute!
+      }
+      if (p.otherworld.rule > 0 && id === 'heal') score += 2.8;
+      if (p.otherworld.endless >= 2 && id === 'element_shield') score += 3.5;
+    } else if (card.polluted) {
+      // Opponent of 異界一: avoid playing polluted unless hand is getting flooded (>=6 polluted)
+      const pollutedInHand = pool.filter((c) => c.polluted).length;
+      score += pollutedInHand >= 6 ? 1.8 : -1.5;
+    }
+    if (match.otherworldDomain?.type === 'folklore' && match.otherworldDomain.tabooCards.includes(id)) {
+      const myPain = p.otherworld?.pain || 1;
+      const oppPain = enemy.otherworld?.pain || 1;
+      score += oppPain >= myPain * 1.4 ? 2.5 : -2.5;
+    }
 
     // 夢貘一 priorities
     if (id === 'dream_wake') score += 14.0;
@@ -4720,7 +5462,20 @@ function aiBuildPlacement(match, pid) {
     const order = { card };
 
     if (card.cardId === 'element_shield') {
-      order.shieldElement = enemyElem;
+      const maxCh = getShieldMaxChoices(p);
+      if (maxCh > 1) {
+        const pref = [enemyElem, 'fire', 'water', 'poison', 'dark', 'lightning', ...SHIELD_ELEMENTS];
+        const picked = [];
+        for (const el of pref) {
+          if (!picked.includes(el)) picked.push(el);
+          if (picked.length >= maxCh) break;
+        }
+        order.shieldElements = picked;
+        order.shieldElement = picked[0];
+      } else {
+        order.shieldElement = enemyElem;
+        order.shieldElements = [enemyElem];
+      }
     }
 
     // Track simulated enchant
@@ -4964,6 +5719,7 @@ function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     constellation: player.constellation,
     chronos: player.chronos,
     virtueSin: player.virtueSin,
+    otherworld: player.otherworld || null,
     dream: player.dream
       ? {
           stage: player.dream.stage,
@@ -5025,6 +5781,8 @@ function sanitizeMatchForViewer(match, viewerPid) {
     roundStartLogs: match.roundStartLogs || [],
     slotReports: match.slotReports || [],
     history: (match.history || []).slice(-10),
+    otherworldDomain: match.otherworldDomain || null,
+    pendingOtherworldChoice: match.pendingOtherworldChoice || null,
     nextRoundReady: match.nextRoundReady || { p1: false, p2: false },
     players: {
       p1: sanitizePlayerForViewer(match.players.p1, viewerPid === 'p1', match),
@@ -5057,7 +5815,15 @@ function sanitizeClientSlotOrders(match, pid, rawSlots) {
 
     const order = { card: realCard };
     if (realCard.cardId === 'element_shield') {
-      order.shieldElement = raw.shieldElement || 'fire';
+      const maxCh = getShieldMaxChoices(p);
+      if (Array.isArray(raw.shieldElements) && raw.shieldElements.length > 0) {
+        const uniq = Array.from(new Set(raw.shieldElements.filter(Boolean))).slice(0, maxCh);
+        order.shieldElements = uniq;
+        order.shieldElement = uniq[0] || 'fire';
+      } else {
+        order.shieldElement = raw.shieldElement || 'fire';
+        order.shieldElements = [order.shieldElement];
+      }
     }
     if (raw.useTianqing) order.useTianqing = true;
     if (raw.repayDebt) {
@@ -5580,6 +6346,17 @@ class FirebaseRoomClient {
         await this.hostSendToastTo(pid, '審判宣告無效');
         return;
       }
+      await this.hostSyncToFirebase();
+      return;
+    }
+
+    if (type === 'choose_otherworld_domain') {
+      const ok = chooseOtherworldDomain(match, pid, msg.domainType);
+      if (!ok) {
+        await this.hostSendToastTo(pid, '異界空間選擇無效');
+        return;
+      }
+      await this.hostBroadcastSfx('victory');
       await this.hostSyncToFirebase();
       return;
     }
@@ -6155,6 +6932,25 @@ function getIconSvg(name, size = 28) {
       <path d="M20 20 C20 16.5 24 16.5 24 20 C24 24.5 16 25 15 20 C14 14 23 12 26.5 16" stroke="#5A467A" stroke-width="2.2" stroke-linecap="round" fill="none"/>
       <path d="M27 7 H33 L27 13 H33" stroke="#1E1E22" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>`,
+    otherworld: `<svg ${s}>
+      <path d="M20 6 L33 20 L20 34 L7 20 Z" fill="#EFEBF7" stroke="#1E1E22" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M12 20 C15 15 25 15 28 20 C25 25 15 25 12 20 Z" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.9" stroke-linejoin="round"/>
+      <ellipse cx="20" cy="20" rx="2.2" ry="4.2" fill="#1E1E22"/>
+      <path d="M8 9 L12 13 M32 9 L28 13 M8 31 L12 27 M32 31 L28 27" stroke="#5A467A" stroke-width="2" stroke-linecap="round"/>
+    </svg>`,
+    pollution_spread: `<svg ${s}>
+      <circle cx="20" cy="21" r="11" fill="#EBF5E6" stroke="#1E1E22" stroke-width="2.1"/>
+      <circle cx="15" cy="18" r="2.8" fill="#5A467A" stroke="#1E1E22" stroke-width="1.5"/>
+      <circle cx="25" cy="18" r="2.4" fill="#4E7A3B" stroke="#1E1E22" stroke-width="1.5"/>
+      <circle cx="20" cy="25" r="3" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.5"/>
+      <path d="M20 6 V10 M11 9 L14 12 M29 9 L26 12" stroke="#4E7A3B" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>`,
+    end_is_near: `<svg ${s}>
+      <circle cx="20" cy="20" r="12.5" fill="#FCEAE6" stroke="#1E1E22" stroke-width="2.1"/>
+      <path d="M20 9 L17 20 L23 20 L19 31" stroke="#FFCD28" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M20 9 L17 20 L23 20 L19 31" stroke="#C84B31" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M10 13 L14 16 M30 27 L26 24" stroke="#1E1E22" stroke-width="2" stroke-linecap="round"/>
+    </svg>`,
     cards: `<svg ${s}>
       <rect x="8" y="10" width="15" height="21" rx="2.5" transform="rotate(-8 8 10)" fill="#D6D6DC" stroke="#1E1E22" stroke-width="2"/>
       <rect x="16" y="9" width="15" height="21" rx="2.5" transform="rotate(6 16 9)" fill="#FFCD28" stroke="#1E1E22" stroke-width="2"/>
@@ -6456,6 +7252,13 @@ function beginRoundFlow() {
   stopAutoPlay();
   resetDrafts();
   startNewRound(ui.match);
+  if (ui.match.phase === 'choose_otherworld' && ui.match.pendingOtherworldChoice) {
+    const ownerPid = ui.match.pendingOtherworldChoice.ownerPid;
+    if (ui.match.players[ownerPid].isAI) {
+      const pick = aiChooseOtherworldDomain(ui.match, ownerPid);
+      if (pick) chooseOtherworldDomain(ui.match, ownerPid, pick);
+    }
+  }
   for (const pid of ['p1', 'p2']) {
     const p = ui.match.players[pid];
     if (p.isAI && p.trait === 'judgement' && p.judgement.nextSlot === null) {
@@ -6518,6 +7321,7 @@ function putCardIntoSlot(pid, card, slotIdx) {
   const order = { card };
   if (card.cardId === 'element_shield') {
     order.shieldElement = 'fire';
+    order.shieldElements = ['fire'];
   }
   ui.draftSlots[pid][slotIdx] = order;
   ui.selectedCardUid = null;
@@ -6589,6 +7393,7 @@ function serializeSlotsForRemote(slots) {
   return slots.map((o) => ({
     cardUid: o.card.uid,
     shieldElement: o.shieldElement || null,
+    shieldElements: o.shieldElements || (o.shieldElement ? [o.shieldElement] : null),
     useTianqing: Boolean(o.useTianqing),
     repayDebt: Boolean(o.repayDebt),
     targetTimeMark: o.targetTimeMark || null,
@@ -6725,6 +7530,7 @@ function resolveAllNow() {
 function renderTopbar() {
   const inBattle = ui.screen === 'battle' && ui.match;
   const phaseLabels = {
+    choose_otherworld: '選擇展開【異界空間】',
     declare_judgement: '宣告下輪審判',
     placement: '階段二：暗置排陣',
     resolving: '階段四：逐格同時結算',
@@ -6751,7 +7557,7 @@ function renderTopbar() {
         }
       </div>
       <div class="topbar-right">
-        <span style="font-size:0.74rem;color:var(--ink-soft);font-family:var(--font-num);font-weight:700;">v1.6</span>
+        <span style="font-size:0.74rem;color:var(--ink-soft);font-family:var(--font-num);font-weight:700;">v1.7</span>
         <button class="btn btn-sm" data-action="open-rules">📖 規則速查表</button>
         <button class="btn btn-sm" data-action="toggle-mute">${ui.muted ? '🔇 靜音' : '🔊 音效'}</button>
         ${
@@ -7018,7 +7824,7 @@ function renderLobby() {
         <div class="lobby-hero-title">
           <span class="hl-circle">1 vs 1</span>
           <h1><span class="hl-yellow">心理博弈卡牌對戰</span></h1>
-          <p class="lobby-hero-sub">完整實作《基礎規則 v1.3》與六大專屬特性：《月華一》《審判一》《星宿一》《時序一》《善惡一》《夢貘一》v1.2</p>
+          <p class="lobby-hero-sub">完整實作《基礎規則 v1.3》與七大專屬特性：《月華一》《審判一》《星宿一》《時序一》《善惡一》《夢貘一》《異界一》</p>
         </div>
         ${getIconSvg('playerRight', 64)}
       </div>
@@ -7205,6 +8011,30 @@ function renderTraitResources(p, pid, isSelfActive) {
       badge: '45% 干擾',
       body: '生效期間打出非特性衍生之一般手牌時，有 <strong>45% 固定機率直接無效化</strong>（進入棄牌堆，不觸發攻防與輔助效果）。',
       extra: '審判衍生牌、《無敵》與夢境商店牌等特性衍生牌不受【迷離】無效化。',
+    });
+  }
+  if (p.otherworld?.resentment > 0) {
+    addChip('purple', `👁️ 怨念 ×${p.otherworld.resentment}`, {
+      icon: 'otherworld',
+      title: `怨念（${p.otherworld.resentment} 層）`,
+      badge: '異界減益',
+      body: '每打出一張帶【汙染】的牌便疊加 +1【怨念】。<br/>當【異界空間】展開時，雙方所有【怨念】將 <strong>1 比 1 轉化為【苦痛】</strong>（第 5 輪起展開再 +1、第 10 輪起共 +2）。',
+    });
+  }
+  if (p.otherworld?.pain > 0 || ui.match?.otherworldDomain) {
+    const myPain = p.otherworld?.pain || 0;
+    const oppP = ui.match?.players?.[pid === 'p1' ? 'p2' : 'p1'];
+    const oppPain = oppP?.otherworld?.pain || 0;
+    const sum = myPain + oppPain;
+    const prob = sum > 0 ? ((myPain / sum) * 100).toFixed(1) : '50.0';
+    const execDmg = myPain >= 20 ? myPain * 4 : myPain * 2;
+    addChip(myPain >= 20 ? 'dark' : 'red', `🩸 苦痛 ×${myPain} (${prob}%｜結算-${execDmg})`, {
+      icon: 'end_is_near',
+      title: `苦痛（${myPain} 層${myPain >= 20 ? ' ★≥20 翻倍警告' : ''}）`,
+      badge: '空間處刑',
+      body: `• 當前馬太效應中招機率：<strong>${prob}%</strong>（${myPain} ÷ ${sum}）<br/>• 空間第 10 格大結算絕對穿透暗傷：<strong>${execDmg} 點</strong>（每層 2 傷，≥20 層翻倍為每層 4 傷，無視閃避／屬性盾／所有減傷）。`,
+      extra: '空間內單方面造傷可轉移 1 層給對方（歸零自動保底回 1 層）；雙方互傷各 +1 層。',
+      wide: true,
     });
   }
   if (p.chronos.soulBar > 0) {
@@ -7680,6 +8510,69 @@ function renderTraitResources(p, pid, isSelfActive) {
     }
   }
 
+  // === 異界一 Resources ===
+  if (p.trait === 'otherworld' && p.otherworld) {
+    const ow = p.otherworld;
+    const mirrorMult = Math.max(0.7, Math.pow(0.97, ow.mirror));
+    const mirrorRedPct = ((1 - mirrorMult) * 100).toFixed(1);
+    const shadowsCount = Math.min(4, Math.floor(ow.mirror / 5));
+    addChip(ow.mirror >= 5 ? 'purple' : '', `🪞 鏡影 ${ow.mirror}/20 (-${mirrorRedPct}%)`, {
+      icon: 'otherworld',
+      title: `【汙染．鏡影】進化（${ow.mirror} / 20 層）`,
+      badge: ow.mirror >= 12 ? '減傷封頂 30%' : '乘法減傷',
+      body: `• 常駐減傷：每層乘法 3%（0.97^n），目前實受傷害倍率 <strong>${(mirrorMult * 100).toFixed(1)}%</strong>（上限 -30%，第 12 層封頂）。<br/>• 展開【異界空間．鏡影】門檻（每 5 層 1 隻）：目前可召喚 <strong>${shadowsCount} 隻鏡中影魔</strong>（最高 4 隻）。`,
+      wide: true,
+    });
+
+    const healNoHit = Math.min(4, 2 + ow.rule);
+    const healHit = Math.min(4, 1 + ow.rule);
+    const tabooCount = Math.min(4, Math.floor(ow.rule / 5));
+    addChip(ow.rule >= 5 ? 'green' : '', `📜 規則 ${ow.rule}/20 (治${healNoHit}/${healHit})`, {
+      icon: 'otherworld',
+      title: `【汙染．規則】進化（${ow.rule} / 20 層）`,
+      badge: ow.rule >= 3 ? '治療封頂 4 血' : '治療強化',
+      body: `• 常駐強化：基礎《治療》額外 +1 血/層（單次上限 4 血），目前無損回 <strong>${healNoHit} 血</strong>、受擊回 <strong>${healHit} 血</strong>。<br/>• 展開【異界空間．怪談】門檻（每 5 層 1 種）：目前可設 <strong>${tabooCount} 種禁忌基礎牌</strong>（最高 4 種）。`,
+      wide: true,
+    });
+
+    const shieldCh = 1 + Math.min(2, ow.endless);
+    const endlessDrPct = ow.endless > 2 ? Math.min(40, (ow.endless - 2) * 4) : 0;
+    const mazeCount = Math.min(4, Math.floor(ow.endless / 5));
+    addChip(ow.endless >= 5 ? 'blue' : '', `🌀 無盡 ${ow.endless}/20 (${shieldCh}盾/${endlessDrPct}%減)`, {
+      icon: 'element_shield',
+      title: `【汙染．無盡】進化（${ow.endless} / 20 層）`,
+      badge: ow.endless >= 12 ? '未擋減傷封頂 40%' : '多盾減傷',
+      body: `• 第 1～2 層：《屬性盾》可同時宣告 <strong>${shieldCh} 種屬性</strong>（上限 3 屬性）。<br/>• 第 3 層起：打出《屬性盾》未擋到對應屬性時減傷 <strong>${endlessDrPct}%</strong>（上限 40%，第 12 層封頂，與【鏡影】乘法疊算）。<br/>• 展開【異界空間．迷域】門檻（每 5 層 1 格）：目前可設 <strong>${mazeCount} 格【迷航】</strong>（最高 4 格，單次 +3 苦痛）。`,
+      wide: true,
+    });
+
+    if (ow.pendingDesperateLock) {
+      addChip('red', '🔒 絕境鎖血 1 HP（下輪開空間）', {
+        icon: 'otherworld',
+        title: '條件 2：絕境鎖血生效中',
+        badge: '本輪不死',
+        body: '本輪剩餘行動格內維持至少 <strong>1 血不死</strong>；下一輪開始時立即以 +5【怨念】代價展開【異界空間】！',
+      });
+    } else if (ow.domainUsed) {
+      addChip('', ui.match?.otherworldDomain?.ownerPid === pid ? '🌌 異界空間展開中' : '🌌 異界空間已用盡', {
+        icon: 'otherworld',
+        title: '異界空間次數狀態',
+        badge: '每場限 1 次',
+        body: ui.match?.otherworldDomain?.ownerPid === pid
+          ? '目前正處於 10 行動【異界空間】內！'
+          : '本場對局之【異界空間】已展開完畢，後續無法再次展開，亦不再觸發絕境鎖血。',
+      });
+    } else {
+      const maxEvo = Math.max(ow.mirror, ow.rule, ow.endless);
+      addChip(maxEvo >= 5 ? 'yellow' : '', maxEvo >= 5 ? '🌌 空間資格就緒 (≥5)' : `🌌 空間資格 ${maxEvo}/5`, {
+        icon: 'otherworld',
+        title: '【異界空間】展開資格',
+        badge: maxEvo >= 5 ? '已達標' : '累積中',
+        body: '任一進化層數達 <strong>5 層</strong>即具備展開資格：達成「敵方抽滿 10 張【汙染】手牌」或「我方致命傷觸發絕境鎖血」時展開唯一一次 10 行動【異界空間】！',
+      });
+    }
+  }
+
   return chips.join('');
 }
 
@@ -7687,26 +8580,41 @@ function renderCardHtml(card, opts = {}) {
   const { playable = false, used = false, selected = false, compact = false, pid = 'p1', derived = false } = opts;
   const def = CARDS[card.cardId];
   if (!def) return '';
-  let markHtml = '';
+  const markTags = [];
   if (card.mansionMark) {
     const m = MANSION_BY_ID[card.mansionMark];
-    markHtml = `<span class="card-mark-tag mansion">★ ${m.name}</span>`;
+    markTags.push(`<span class="card-mark-tag mansion">★ ${m.name}</span>`);
   } else if (card.vsMark) {
-    markHtml = `<span class="card-mark-tag ${card.vsMark}">${card.vsMark === 'justice' ? '☀ 正義' : '⚔ 殺戮'}</span>`;
+    markTags.push(`<span class="card-mark-tag ${card.vsMark}">${card.vsMark === 'justice' ? '☀ 正義' : '⚔ 殺戮'}</span>`);
   } else if (card.causeMark) {
-    markHtml = `<span class="card-mark-tag cause">${card.causeMark === 'attack' ? '因．攻' : '因．防'}</span>`;
+    markTags.push(`<span class="card-mark-tag cause">${card.causeMark === 'attack' ? '因．攻' : '因．防'}</span>`);
   } else if (card.dreamWalk) {
-    markHtml = `<span class="card-mark-tag dreamwalk">💤 夢遊</span>`;
+    markTags.push(`<span class="card-mark-tag dreamwalk">💤 夢遊</span>`);
   }
+  if (card.owColor) {
+    const oc =
+      card.owColor === 'mirror'
+        ? { cls: 'ow-mirror', lbl: '🪞 鏡面' }
+        : card.owColor === 'define'
+          ? { cls: 'ow-define', lbl: '📜 定義' }
+          : { cls: 'ow-chaos', lbl: '🌀 混亂' };
+    markTags.push(`<span class="card-mark-tag ${oc.cls}">${oc.lbl}</span>`);
+  }
+  if (card.polluted) {
+    markTags.push(`<span class="card-mark-tag polluted">☣ 汙染</span>`);
+  }
+  const markHtml = markTags.length ? `<div class="card-mark-row">${markTags.join('')}</div>` : '';
 
   return `
-    <div class="game-card ${compact ? 'compact' : ''} ${playable ? 'playable' : ''} ${used ? 'used' : ''} ${selected ? 'selected' : ''} ${derived ? 'derived' : ''}"
+    <div class="game-card ${compact ? 'compact' : ''} ${playable ? 'playable' : ''} ${used ? 'used' : ''} ${selected ? 'selected' : ''} ${derived ? 'derived' : ''} ${card.polluted ? 'is-polluted' : ''}"
          ${playable ? `data-action="play-hand-card" data-pid="${pid}" data-uid="${card.uid}"` : ''}
          data-note-card="${card.cardId}"
          ${card.mansionMark ? `data-note-mansion="${card.mansionMark}"` : ''}
          ${card.vsMark ? `data-note-vs="${card.vsMark}"` : ''}
          ${card.causeMark ? `data-note-cause="${card.causeMark}"` : ''}
-         ${card.dreamWalk ? `data-note-dreamwalk="1"` : ''}>
+         ${card.dreamWalk ? `data-note-dreamwalk="1"` : ''}
+         ${card.owColor ? `data-note-owcolor="${card.owColor}"` : ''}
+         ${card.polluted ? `data-note-polluted="1"` : ''}>
       <div class="card-cat-bar ${def.category}"></div>
       ${getIconSvg(def.icon, compact ? 24 : 28)}
       <div class="card-title">${def.name}</div>
@@ -7918,8 +8826,9 @@ function renderSlotBox(pid, slotIdx) {
 
   const def = CARDS[order.card.cardId];
   const tags = [];
-  if (order.shieldElement) {
-    tags.push(`<span class="slot-mini-tag blue">${ELEMENTS[order.shieldElement].short}盾</span>`);
+  const shieldElems = getOrderShieldElements(order);
+  if (shieldElems.length > 0) {
+    tags.push(`<span class="slot-mini-tag blue">${shieldElems.map((el) => ELEMENTS[el].short).join('/')}盾</span>`);
   }
   if (order.repayDebt) {
     tags.push(`<span class="slot-mini-tag purple">還債${order.targetTimeMark ? `#${order.targetTimeMark}` : ''}</span>`);
@@ -7943,9 +8852,12 @@ function renderSlotBox(pid, slotIdx) {
   if (order.card.dreamWalk) {
     tags.push(`<span class="slot-mini-tag purple">夢遊</span>`);
   }
+  if (order.card.polluted) {
+    tags.push(`<span class="slot-mini-tag purple">☣汙染</span>`);
+  }
 
   const noteExtras = [];
-  if (order.shieldElement) noteExtras.push(`鎖定防守：${ELEMENTS[order.shieldElement].name}盾`);
+  if (shieldElems.length > 0) noteExtras.push(`鎖定防守：${shieldElems.map((el) => ELEMENTS[el].name).join('、')}盾`);
   if (order.repayDebt) noteExtras.push(`還債模式${order.targetTimeMark ? `（目標：時間標記${order.targetTimeMark === 1 ? '一' : '二'}）` : ''}`);
   if (order.attackFruit) noteExtras.push(`附掛《攻擊．果》：${ELEMENTS[order.attackFruit.element].name} ${order.attackFruit.amount} 傷`);
   if (order.defenseFruit) noteExtras.push(`附掛《防禦．果》：${order.defenseFruit.mode === 'physical' ? '物理防禦' : ELEMENTS[order.defenseFruit.mode].name + '防禦'}`);
@@ -7959,6 +8871,8 @@ function renderSlotBox(pid, slotIdx) {
          ${order.card.vsMark ? `data-note-vs="${order.card.vsMark}"` : ''}
          ${order.card.causeMark ? `data-note-cause="${order.card.causeMark}"` : ''}
          ${order.card.dreamWalk ? `data-note-dreamwalk="1"` : ''}
+         ${order.card.owColor ? `data-note-owcolor="${order.card.owColor}"` : ''}
+         ${order.card.polluted ? `data-note-polluted="1"` : ''}
          ${noteExtras.length ? `data-note-extra="${noteExtras.join('｜').replace(/"/g, '&quot;')}"` : ''}
          ${isEditing ? `data-note-hint="${holdingCard ? '點擊替換此格卡牌' : '點擊修改設定或退回手牌'}"` : ''}>
       ${getIconSvg(def.icon, 28)}
@@ -7979,9 +8893,15 @@ function renderClashBoard() {
     isRemoteBattle() &&
     m.phase === 'declare_judgement' &&
     !(m.players[ui.remote.yourPid].trait === 'judgement' && m.players[ui.remote.yourPid].judgement.nextSlot === null);
+  const remoteWaitingOwChoice =
+    isRemoteBattle() &&
+    m.phase === 'choose_otherworld' &&
+    m.pendingOtherworldChoice?.ownerPid !== ui.remote.yourPid;
 
   let headerRight = '';
-  if (remoteWaitingDeclare) {
+  if (remoteWaitingOwChoice) {
+    headerRight = `<span class="chip purple">⏳ 等待對手選擇展開【異界空間】…</span>`;
+  } else if (remoteWaitingDeclare) {
     headerRight = `<span class="chip yellow">⏳ 等待對手秘密宣告下一輪審判領域…</span>`;
   } else if (remoteWaitingLock) {
     headerRight = `<span class="chip green">✓ 你已鎖定 5 格，等待對手鎖定後同時翻牌…</span>`;
@@ -8055,6 +8975,41 @@ function renderClashBoard() {
           : ''
       }
 
+      ${
+        m.otherworldDomain
+          ? (() => {
+              const dom = m.otherworldDomain;
+              const domNames = {
+                mirror: '【異界空間．鏡影】',
+                folklore: '【異界空間．怪談】',
+                maze: '【異界空間．迷域】',
+              };
+              const p1Pain = m.players.p1.otherworld?.pain || 0;
+              const p2Pain = m.players.p2.otherworld?.pain || 0;
+              const totalP = p1Pain + p2Pain || 1;
+              const detailTxt =
+                dom.type === 'mirror'
+                  ? `鏡中影魔 ×${dom.shadows}（每格各自 50% 疊 +1 苦痛）`
+                  : dom.type === 'folklore'
+                    ? `公開禁忌牌：${dom.tabooCards.map((id) => `《${CARDS[id]?.name || id}》`).join('、')}`
+                    : `【迷航】格（單次 +3 苦痛）：${dom.mazeSlots.map((s) => `第 ${s + 1} 格`).join('、')}`;
+              return `
+                <div class="ow-domain-banner">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    ${getIconSvg('otherworld', 22)}
+                    <strong>${domNames[dom.type]}</strong>
+                    <span class="chip purple">進度 ${dom.elapsedSlots} / ${dom.totalSlots} 行動（剩 ${dom.totalSlots - dom.elapsedSlots} 格）</span>
+                    <span class="chip red">苦痛比：${m.players.p1.name} ${p1Pain} (${((p1Pain / totalP) * 100).toFixed(0)}%) vs ${m.players.p2.name} ${p2Pain} (${((p2Pain / totalP) * 100).toFixed(0)}%)</span>
+                  </div>
+                  <div style="font-size:0.79rem;margin-top:4px;color:var(--ink);">
+                    ${detailTxt} ｜ 空間內雙方免死・召喚物封鎖（影魔除外）・第 10 格結束【苦痛】絕對穿透暗傷處刑（≥20 層翻倍）
+                  </div>
+                </div>
+              `;
+            })()
+          : ''
+      }
+
       <div class="slots-grid">
         ${[0, 1, 2, 3, 4]
           .map((i) => {
@@ -8066,10 +9021,20 @@ function renderClashBoard() {
             const isJ =
               (m.players.p1.trait === 'judgement' && m.players.p1.judgement.currentSlot === i) ||
               (m.players.p2.trait === 'judgement' && m.players.p2.judgement.currentSlot === i);
+            const isMazeSlot = (() => {
+              const dom = m.otherworldDomain;
+              if (!dom || dom.type !== 'maze') return false;
+              const baseOffset =
+                m.phase === 'resolving' || m.phase === 'round_end'
+                  ? dom.elapsedSlots - m.currentSlotIndex
+                  : dom.elapsedSlots;
+              return dom.mazeSlots.includes(baseOffset + i);
+            })();
             return `
-            <div class="slot-column ${isCurRes || isJustResolved ? 'active-resolving' : ''} ${isResolved ? 'resolved' : ''} ${isJ ? 'judge-slot' : ''}">
+            <div class="slot-column ${isCurRes || isJustResolved ? 'active-resolving' : ''} ${isResolved ? 'resolved' : ''} ${isJ ? 'judge-slot' : ''} ${isMazeSlot ? 'maze-slot' : ''}">
               <div class="slot-num">
                 <span>#${i + 1}</span>
+                ${isMazeSlot ? '<span class="slot-mini-tag purple">🌀迷航</span>' : ''}
                 ${isResolved ? '<span style="color:var(--green);">✓</span>' : ''}
               </div>
               ${renderSlotBox(topPid, i)}
@@ -8186,6 +9151,53 @@ function renderBattle() {
 // MODALS
 // =========================================================================
 
+function renderOtherworldChoiceModal() {
+  const m = ui.match;
+  if (!m || m.phase !== 'choose_otherworld' || !m.pendingOtherworldChoice) return '';
+  const pending = m.pendingOtherworldChoice;
+  if (isRemoteBattle() && pending.ownerPid !== ui.remote.yourPid) return '';
+  const p = m.players[pending.ownerPid];
+  const infoMap = {
+    mirror: {
+      title: '🪞【異界空間．鏡影】',
+      desc: `召喚 ${Math.min(4, Math.floor(p.otherworld.mirror / 5))} 隻鏡中影魔，每行動各自獨立 50% 依馬太機率為其中一方 +1【苦痛】`,
+    },
+    folklore: {
+      title: '📜【異界空間．怪談】',
+      desc: `從雙方開局牌庫既有基礎牌中隨機公開 ${Math.min(4, Math.floor(p.otherworld.rule / 5))} 種禁忌牌，打出禁忌牌即觸發馬太判定 +1【苦痛】`,
+    },
+    maze: {
+      title: '🌀【異界空間．迷域】',
+      desc: `於空間 10 格中隨機公開 ${Math.min(4, Math.floor(p.otherworld.endless / 5))} 格【迷航】，該格結束單次馬太判定一次性附加 +3【苦痛】`,
+    },
+  };
+
+  return `
+    <div class="modal-backdrop">
+      <div class="sketch-box taped modal-card">
+        <div class="modal-head">
+          <div class="ribbon-banner">🌌 ${p.name} 最高進化層數平手！請自選異界空間</div>
+        </div>
+        <p style="margin:0 0 12px;font-size:0.88rem;">
+          已達成展開條件（${pending.trigger === 'desperate' ? '條件 2：絕境鎖血' : '條件 1：敵方滿手 10 張汙染'}），請選擇要展開的唯一一次 10 行動【異界空間】：
+        </p>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          ${pending.candidates
+            .map(
+              (c) => `
+            <button class="choice-btn" style="text-align:left;padding:12px 14px;" data-action="choose-otherworld-domain" data-pid="${pending.ownerPid}" data-domain="${c}">
+              <div style="font-size:1rem;margin-bottom:4px;">${infoMap[c].title}</div>
+              <div style="font-size:0.8rem;font-weight:400;color:var(--ink-soft);">${infoMap[c].desc}</div>
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderJudgementDeclareModal() {
   const m = ui.match;
   if (!m || m.phase !== 'declare_judgement') return '';
@@ -8285,20 +9297,24 @@ function renderSlotConfigModal() {
 
         ${
           isShield
-            ? `
+            ? (() => {
+                const maxCh = getShieldMaxChoices(p);
+                const selectedElems = getOrderShieldElements(order);
+                return `
           <div style="margin:10px 0;">
-            <strong>🛡️ 秘密鎖定防守屬性（100% 減免同屬性並反彈 10%）：</strong>
+            <strong>🛡️ 秘密鎖定防守屬性（100% 減免同屬性並反彈 ${p.trait === 'dream' && p.dream.stage !== 'awake' ? '35%' : '10%'}）${maxCh > 1 ? ` — 【汙染．無盡】可選最多 ${maxCh} 種（已選 ${selectedElems.length}/${maxCh}）` : ''}：</strong>
             <div class="option-grid">
               ${SHIELD_ELEMENTS.map(
                 (el) => `
-                <button class="choice-btn ${order.shieldElement === el ? 'active' : ''}" data-action="slot-set-shield" data-el="${el}">
-                  ${ELEMENTS[el].name}
+                <button class="choice-btn ${selectedElems.includes(el) ? 'active' : ''}" data-action="slot-set-shield" data-el="${el}">
+                  ${selectedElems.includes(el) ? '✓ ' : ''}${ELEMENTS[el].name}
                 </button>
               `
               ).join('')}
             </div>
           </div>
-        `
+        `;
+              })()
             : ''
         }
 
@@ -8631,6 +9647,7 @@ function renderRulesModal() {
     { id: 'chronos', label: '時序一 v1.2' },
     { id: 'virtue_sin', label: '善惡一 v1.2' },
     { id: 'dream', label: '夢貘一 v1.2' },
+    { id: 'otherworld', label: '異界一 v1.1' },
   ];
 
   const bodies = {
@@ -8700,6 +9717,20 @@ function renderRulesModal() {
         <li><strong>《起床氣》與【睡意朦朧】：</strong>退眠直傷 <code>10 + 2×擾夢</code>（無視當格防閃盾），陷入 <code>max(0, 3−殘夢)</code> 格【睡意朦朧】（清醒期攻擊 -1、閃避 +20%）。</li>
       </ul>
     `,
+    otherworld: `
+      <p><strong>汙染濃縮與三色進化（v1.1）：</strong>開局 60 張牌互斥貼上【鏡面／定義／混亂】各 20 張。空間外每輪未打出手牌貼【汙染】重洗回牌庫；單輪打出 <strong>3 / 4 / 5</strong> 張汙染牌傳染敵方該輪打出之 <strong>1 / 2 / 3</strong> 張牌庫牌。敵方未出汙染牌滯留手牌不棄牌（補抽至 10 張），打出汙染牌自身 +1【怨念】。</p>
+      <ul>
+        <li><strong>專屬牌（各上限 6 張）：</strong>《汙染蔓延》（3 毒傷不吃附魔，空間外被毒盾或閃避擋下則汙染該防禦牌）、《終焉將至》（1 物理傷可吃附魔，最終實傷 ≥5 疊敵 +1【怨念】，空間內直接疊 +1【苦痛】）。</li>
+        <li><strong>三系進化（上限 20 層，日常被動封頂）：</strong>
+          <ul>
+            <li><strong>【汙染．鏡影】</strong>：每層乘法減傷 3%（<code>0.97^n</code>，上限 <strong>30%</strong>，12 層封頂）；空間每 5 層招 1 隻鏡中影魔（最高 4 隻）。</li>
+            <li><strong>【汙染．規則】</strong>：《治療》+1 血/層（單次上限 <strong>4 血</strong>）；空間每 5 層自雙方既有基礎牌聯集抽 1 種禁忌（最高 4 種）。</li>
+            <li><strong>【汙染．無盡】</strong>：1~2 層《屬性盾》多選 1 屬性（上限 <strong>3 屬性</strong>）；第 3 層起未擋減傷 4%/層（上限 <strong>40%</strong>，12 層封頂）；空間每 5 層指定 1 格【迷航】（單次 +3 苦痛，最高 4 格）。</li>
+          </ul>
+        </li>
+        <li><strong>唯一一次 10 行動【異界空間】：</strong>最高層 ≥5 時因「敵方 10 張手牌全汙染」或「絕境鎖血 1 HP（下輪 +5 怨念開）」展開（平手自選）。雙方【怨念】轉【苦痛】、輪次 ≥5/+1、≥10/+2 敵怨念、我方固定 +3【苦痛】、0→1 保底。空間內免死、封鎖非影魔召喚物、單傷轉移 1 苦痛（歸零補 1）、互傷各 +1。第 10 格結束每層苦痛造成 <strong>2 點絕對穿透暗傷（≥20 層翻倍 4 點/層）</strong>；雙負血比血量高者勝；雙方存活則清除進化層數與三色標記。</li>
+      </ul>
+    `,
   };
 
   return `
@@ -8745,6 +9776,7 @@ function render(opts = {}) {
     ${renderDeckEditorModal()}
     ${renderViewDeckModal()}
     ${renderDreamShopModal()}
+    ${renderOtherworldChoiceModal()}
     ${renderJudgementDeclareModal()}
     ${renderSlotConfigModal()}
     ${renderHotseatCurtain()}
@@ -8872,6 +9904,19 @@ function showStickyNoteForTarget(targetEl, clientX, clientY) {
     if (targetEl.dataset.noteDreamwalk) {
       extras.push(
         '<div><strong>💤 【夢遊】標記（力大無窮）</strong>：睡意 ≥4 耗 4 層轉為穿暗盾《夢影交纏》（保留附魔）；睡意 &lt;4 正常打劍招並於格末發動《夢醒時分》</div>'
+      );
+    }
+    if (targetEl.dataset.noteOwcolor) {
+      const cMap = {
+        mirror: '🪞 【鏡面】標記：與【汙染】同時打出時轉化為 +1【汙染．鏡影】（乘法減傷 3%/層，上限 30%）',
+        define: '📜 【定義】標記：與【汙染】同時打出時轉化為 +1【汙染．規則】（《治療》+1/層，單次上限 4 血）',
+        chaos: '🌀 【混亂】標記：與【汙染】同時打出時轉化為 +1【汙染．無盡】（多選屬性盾最多 3 屬性＋未擋減傷上限 40%）',
+      };
+      extras.push(`<div><strong>${cMap[targetEl.dataset.noteOwcolor] || ''}</strong></div>`);
+    }
+    if (targetEl.dataset.notePolluted) {
+      extras.push(
+        '<div><strong>☣ 【汙染】標記</strong>：異界方打出可轉化三色進化並累計單輪傳染（3/4/5張→傳敵1/2/3張）；敵方未打出則滯留手牌不棄牌，打出自身 +1【怨念】</div>'
       );
     }
     if (targetEl.dataset.noteExtra) {
@@ -9147,6 +10192,23 @@ appEl.addEventListener('click', (e) => {
   } else if (action === 'set-judge-theme') {
     ui.judgeDraftTheme = btn.dataset.theme;
     render();
+  } else if (action === 'choose-otherworld-domain') {
+    const pid = btn.dataset.pid;
+    const domType = btn.dataset.domain;
+    if (isRemoteBattle()) {
+      remoteClient.send({ type: 'choose_otherworld_domain', domainType: domType });
+    } else {
+      chooseOtherworldDomain(ui.match, pid, domType);
+      for (const id of ['p1', 'p2']) {
+        const pl = ui.match.players[id];
+        if (pl.isAI && pl.trait === 'judgement' && pl.judgement.nextSlot === null) {
+          const dec = aiDeclareNextJudgement(ui.match, id);
+          declareNextJudgement(ui.match, id, dec.slot, dec.theme);
+        }
+      }
+      sfx.victory();
+      render();
+    }
   } else if (action === 'confirm-judge-declare') {
     const pid = btn.dataset.pid;
     const slot = ui.judgeDraftSlot ?? 2;
@@ -9176,7 +10238,26 @@ appEl.addEventListener('click', (e) => {
     removeSlotCard(pid, slotIdx);
   } else if (action === 'slot-set-shield') {
     const { pid, slotIdx } = ui.slotModal;
-    ui.draftSlots[pid][slotIdx].shieldElement = btn.dataset.el;
+    const p = ui.match.players[pid];
+    const order = ui.draftSlots[pid][slotIdx];
+    const el = btn.dataset.el;
+    const maxCh = getShieldMaxChoices(p);
+    if (maxCh <= 1) {
+      order.shieldElement = el;
+      order.shieldElements = [el];
+    } else {
+      const cur = getOrderShieldElements(order);
+      if (cur.includes(el)) {
+        if (cur.length > 1) {
+          order.shieldElements = cur.filter((x) => x !== el);
+        }
+      } else if (cur.length < maxCh) {
+        order.shieldElements = [...cur, el];
+      } else {
+        order.shieldElements = [...cur.slice(1), el];
+      }
+      order.shieldElement = order.shieldElements[0] || 'fire';
+    }
     sfx.cardPlace();
     render();
   } else if (action === 'slot-set-timemark') {
@@ -9226,6 +10307,10 @@ appEl.addEventListener('click', (e) => {
       } else if (p.trait === 'chronos') p.chronos.causeLoop += 2;
       else if (p.trait === 'dream') {
         p.dream.sleepiness += 6;
+      } else if (p.trait === 'otherworld') {
+        p.otherworld.mirror = Math.min(20, p.otherworld.mirror + 3);
+        p.otherworld.rule = Math.min(20, p.otherworld.rule + 3);
+        p.otherworld.endless = Math.min(20, p.otherworld.endless + 3);
       } else if (p.trait === 'virtue_sin') {
         p.virtueSin.merit += 10;
         p.virtueSin.sin += 10;

@@ -1,5 +1,15 @@
-import { CARDS, MANSION_BY_ID, PALACES } from '../data/cards.js';
+import { CARDS, MANSION_BY_ID, PALACES, SHIELD_ELEMENTS } from '../data/cards.js';
+import { getShieldMaxChoices } from '../engine/state.js';
 import { buyDreamShopCard, triggerDemonGateAction } from '../engine/game.js';
+
+export function aiChooseOtherworldDomain(match, pid) {
+  const pending = match.pendingOtherworldChoice;
+  if (!pending || pending.ownerPid !== pid) return null;
+  const cands = pending.candidates || [];
+  if (cands.includes('mirror')) return 'mirror';
+  if (cands.includes('maze')) return 'maze';
+  return cands[0] || 'mirror';
+}
 
 export function aiDeclareNextJudgement(match, pid) {
   const rng = match.rng || Math.random;
@@ -27,6 +37,9 @@ function guessEnemyPrimaryElement(enemy) {
     if (enemy.constellation.palace === 'qinglong') return 'wood';
     if (enemy.constellation.palace === 'xuanwu') return 'water';
     if (enemy.constellation.palace === 'zhuque') return 'fire';
+  }
+  if (enemy.trait === 'otherworld' && hand.some((c) => c.cardId === 'pollution_spread')) {
+    return 'poison';
   }
   let best = 'fire';
   let bestVal = 0;
@@ -119,6 +132,28 @@ export function aiBuildPlacement(match, pid) {
     if (id === 'time_flaw') score += 5.0;
     if (id === 'armor_break' || id === 'shackle') score += 2.2;
     if (id === 'purify') score += enemy.hand.some((c) => ['armor_break', 'shackle', 'time_flaw'].includes(c.cardId)) ? 3.0 : 0.8;
+
+    // 異界一 priorities
+    if (id === 'pollution_spread') score += !match.otherworldDomain ? 5.6 : 4.2;
+    if (id === 'end_is_near') score += pool.some((c) => c.cardId === 'fire_enchant') ? 5.0 : 2.2;
+    if (p.trait === 'otherworld') {
+      if (!match.otherworldDomain) {
+        if (card.polluted && card.owColor) score += 6.0;
+        else if (card.polluted) score += 4.0;
+        else if (card.owColor) score -= 2.2; // deliberately hold unpolluted colored cards to reshuffle & pollute!
+      }
+      if (p.otherworld.rule > 0 && id === 'heal') score += 2.8;
+      if (p.otherworld.endless >= 2 && id === 'element_shield') score += 3.5;
+    } else if (card.polluted) {
+      // Opponent of 異界一: avoid playing polluted unless hand is getting flooded (>=6 polluted)
+      const pollutedInHand = pool.filter((c) => c.polluted).length;
+      score += pollutedInHand >= 6 ? 1.8 : -1.5;
+    }
+    if (match.otherworldDomain?.type === 'folklore' && match.otherworldDomain.tabooCards.includes(id)) {
+      const myPain = p.otherworld?.pain || 1;
+      const oppPain = enemy.otherworld?.pain || 1;
+      score += oppPain >= myPain * 1.4 ? 2.5 : -2.5;
+    }
 
     // 夢貘一 priorities
     if (id === 'dream_wake') score += 14.0;
@@ -281,7 +316,20 @@ export function aiBuildPlacement(match, pid) {
     const order = { card };
 
     if (card.cardId === 'element_shield') {
-      order.shieldElement = enemyElem;
+      const maxCh = getShieldMaxChoices(p);
+      if (maxCh > 1) {
+        const pref = [enemyElem, 'fire', 'water', 'poison', 'dark', 'lightning', ...SHIELD_ELEMENTS];
+        const picked = [];
+        for (const el of pref) {
+          if (!picked.includes(el)) picked.push(el);
+          if (picked.length >= maxCh) break;
+        }
+        order.shieldElements = picked;
+        order.shieldElement = picked[0];
+      } else {
+        order.shieldElement = enemyElem;
+        order.shieldElements = [enemyElem];
+      }
     }
 
     // Track simulated enchant

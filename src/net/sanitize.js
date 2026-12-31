@@ -1,4 +1,5 @@
 // Shared per-player view sanitizer & slot validator used by both Node WS server and Firebase Host
+import { getShieldMaxChoices } from '../engine/state.js';
 
 export function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
   // Defense-in-depth: during Phase 2 placement, NEVER let opponent see a shrunk 5-card hand
@@ -53,6 +54,7 @@ export function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     constellation: player.constellation,
     chronos: player.chronos,
     virtueSin: player.virtueSin,
+    otherworld: player.otherworld || null,
     dream: player.dream
       ? {
           stage: player.dream.stage,
@@ -115,6 +117,8 @@ export function sanitizeMatchForViewer(match, viewerPid) {
     roundStartLogs: match.roundStartLogs || [],
     slotReports: match.slotReports || [],
     history: (match.history || []).slice(-10),
+    otherworldDomain: match.otherworldDomain || null,
+    pendingOtherworldChoice: match.pendingOtherworldChoice || null,
     nextRoundReady: match.nextRoundReady || { p1: false, p2: false },
     players: {
       p1: sanitizePlayerForViewer(match.players.p1, viewerPid === 'p1', match),
@@ -148,7 +152,15 @@ export function sanitizeClientSlotOrders(match, pid, rawSlots) {
 
     const order = { card: realCard };
     if (realCard.cardId === 'element_shield') {
-      order.shieldElement = raw.shieldElement || 'fire';
+      const maxCh = getShieldMaxChoices(p);
+      if (Array.isArray(raw.shieldElements) && raw.shieldElements.length > 0) {
+        const uniq = Array.from(new Set(raw.shieldElements.filter(Boolean))).slice(0, maxCh);
+        order.shieldElements = uniq;
+        order.shieldElement = uniq[0] || 'fire';
+      } else {
+        order.shieldElement = raw.shieldElement || 'fire';
+        order.shieldElements = [order.shieldElement];
+      }
     }
     if (raw.useTianqing) order.useTianqing = true;
     if (raw.repayDebt) {

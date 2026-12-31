@@ -10,6 +10,7 @@ import { CARDS, PRESET_DECKS, TRAITS, validateDeckCounts } from './src/data/card
 import { createMatchState } from './src/engine/state.js';
 import {
   buyDreamShopCard,
+  chooseOtherworldDomain,
   declareNextJudgement,
   resolveAllRemainingSlots,
   startNewRound,
@@ -434,6 +435,17 @@ export function createGameServer(opts = {}) {
           sendJson(ws, { type: 'toast', message: '審判宣告無效' });
           return;
         }
+        broadcastRoom(room);
+        return;
+      }
+
+      if (type === 'choose_otherworld_domain') {
+        const ok = chooseOtherworldDomain(match, pid, msg.domainType);
+        if (!ok) {
+          sendJson(ws, { type: 'toast', message: '異界空間選擇無效' });
+          return;
+        }
+        broadcastSfx(room, 'victory');
         broadcastRoom(room);
         return;
       }

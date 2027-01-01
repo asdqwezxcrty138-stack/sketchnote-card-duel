@@ -1135,5 +1135,39 @@ test('Finance v1.1 Ex4: Low-consumption default (C=$12, gap=$8 -> -10 HP, -4 Max
   assert.equal(m2.players.p1.maxHp, 85); // 100 - ceil(15 * 1.0 = 15) = 85
 });
 
+test('Otherworld Domain + Finance: skip round-end death checks (Step C & Step G) while inside 【異界空間】', () => {
+  const m = createMatchState({ p1Trait: 'otherworld', p2Trait: 'finance', rng: fixedRng([0.2]) });
+  m.round = 24;
+  m.players.p1.otherworld.mirror = 20;
+  activateOtherworldDomain(m, 'p1', 'mirror', 'desperate');
+  assert.ok(m.otherworldDomain);
+
+  // Simulate end of first 5 slots inside domain: P1 (Otherworld) dropped to negative HP (-2.5),
+  // while P2 (Finance) also defaults on a loan & low consumption inside domain.
+  m.otherworldDomain.elapsedSlots = 5;
+  m.players.p1.hp = -2.5;
+  m.players.p2.hp = 5;
+  m.players.p2.finance.cash = 0;
+  m.players.p2.finance.savings = 0;
+  m.players.p2.finance.shares = 0;
+  m.players.p2.finance.loans = [{ id: 'ln_dom', remainingRounds: 1, principal: 20 }];
+  m.slotReports = [{ slotIndex: 4, logs: [] }];
+
+  // Step C loan default settlement via finalizeRound MUST NOT kill either player inside domain!
+  finalizeRound(m);
+  assert.equal(m.phase, 'finance_round_end');
+  assert.equal(m.winner, null);
+  assert.equal(m.winReason, '');
+
+  // Step G low-consumption settlement via commitFinanceStep MUST NOT kill either player inside domain!
+  const res = commitFinanceStep(m, 'p2', 0);
+  assert.equal(res.ok, true);
+  assert.equal(m.phase, 'round_end');
+  assert.equal(m.winner, null);
+  assert.equal(m.winReason, '');
+  assert.ok(m.players.p1.hp < 0);
+  assert.ok(m.players.p2.hp <= 0);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

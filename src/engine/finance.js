@@ -429,26 +429,34 @@ export function settleFinanceRoundCommit(match, pid, consumptionAmount, logs = [
     }`,
   });
 
-  // Step G: Round-end death check
-  const p1 = match.players.p1;
-  const p2 = match.players.p2;
-  const p1Dead = p1.maxHp <= 0 || (p1.hp <= 0 && p1.chronos.soulBar <= 0);
-  const p2Dead = p2.maxHp <= 0 || (p2.hp <= 0 && p2.chronos.soulBar <= 0);
-  if (p1Dead && p2Dead) {
-    match.phase = 'finished';
-    match.winner = 'draw';
-    match.winReason = '雙方於輪末經濟結算同時陣亡，判定平手！';
-    logs.push({ kind: 'system', text: match.winReason });
-  } else if (p1Dead) {
-    match.phase = 'finished';
-    match.winner = 'p2';
-    match.winReason = `${p1.name} 於輪末違約生命值歸零，${p2.name} 獲得勝利！`;
-    logs.push({ kind: 'system', text: match.winReason });
-  } else if (p2Dead) {
-    match.phase = 'finished';
-    match.winner = 'p1';
-    match.winReason = `${p2.name} 於輪末違約生命值歸零，${p1.name} 獲得勝利！`;
-    logs.push({ kind: 'system', text: match.winReason });
+  // Step G: Round-end death check (skipped while inside 【異界空間】)
+  if (!match.otherworldDomain) {
+    const p1 = match.players.p1;
+    const p2 = match.players.p2;
+    const p1Dead = p1.maxHp <= 0 || (p1.hp <= 0 && p1.chronos.soulBar <= 0);
+    const p2Dead = p2.maxHp <= 0 || (p2.hp <= 0 && p2.chronos.soulBar <= 0);
+    if (p1Dead && p2Dead) {
+      match.phase = 'finished';
+      match.winner = 'draw';
+      match.winReason = '雙方於輪末經濟結算同時陣亡，判定平手！';
+      logs.push({ kind: 'system', text: match.winReason });
+    } else if (p1Dead) {
+      match.phase = 'finished';
+      match.winner = 'p2';
+      match.winReason =
+        p1.id === p.id && prev.lowDefault
+          ? `${p1.name} 於輪末違約生命值歸零，${p2.name} 獲得勝利！`
+          : `${p1.name} 生命值歸零，${p2.name} 獲得勝利！`;
+      logs.push({ kind: 'system', text: match.winReason });
+    } else if (p2Dead) {
+      match.phase = 'finished';
+      match.winner = 'p1';
+      match.winReason =
+        p2.id === p.id && prev.lowDefault
+          ? `${p2.name} 於輪末違約生命值歸零，${p1.name} 獲得勝利！`
+          : `${p2.name} 生命值歸零，${p1.name} 獲得勝利！`;
+      logs.push({ kind: 'system', text: match.winReason });
+    }
   }
 
   return { ok: true, phase: 'round_end', preview: prev };

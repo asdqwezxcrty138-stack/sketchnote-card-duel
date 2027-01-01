@@ -182,6 +182,11 @@ export function getIconSvg(name, size = 28) {
       <path d="M20 9 L17 20 L23 20 L19 31" stroke="#C84B31" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
       <path d="M10 13 L14 16 M30 27 L26 24" stroke="#1E1E22" stroke-width="2" stroke-linecap="round"/>
     </svg>`,
+    finance: `<svg ${s}>
+      <circle cx="20" cy="20" r="13" fill="#FFCD28" fill-opacity="0.78" stroke="#1E1E22" stroke-width="2.1"/>
+      <circle cx="20" cy="20" r="9.5" fill="#FFFDF4" stroke="#1E1E22" stroke-width="1.5" stroke-dasharray="3 2"/>
+      <path d="M20 11 V29 M23.5 14.5 C23.5 13 21.8 12.2 20 12.2 C18 12.2 16.6 13.2 16.6 14.8 C16.6 16.5 18 17.2 20 17.8 C22 18.4 23.6 19.2 23.6 21.2 C23.6 23 22 24.2 19.8 24.2 C17.8 24.2 16.4 23.2 16.2 21.6" stroke="#1E1E22" stroke-width="2.1" stroke-linecap="round"/>
+    </svg>`,
     cards: `<svg ${s}>
       <rect x="8" y="10" width="15" height="21" rx="2.5" transform="rotate(-8 8 10)" fill="#D6D6DC" stroke="#1E1E22" stroke-width="2"/>
       <rect x="16" y="9" width="15" height="21" rx="2.5" transform="rotate(6 16 9)" fill="#FFCD28" stroke="#1E1E22" stroke-width="2"/>

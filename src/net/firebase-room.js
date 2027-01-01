@@ -6,7 +6,9 @@ import { createMatchState } from '../engine/state.js';
 import {
   buyDreamShopCard,
   chooseOtherworldDomain,
+  commitFinanceStep,
   declareNextJudgement,
+  performFinanceOp,
   resolveAllRemainingSlots,
   startNewRound,
   stepResolveNextSlot,
@@ -136,6 +138,7 @@ export class FirebaseRoomClient {
       return {
         name: s.name,
         trait: s.trait,
+        financeN: s.financeN ?? 28,
         ready: Boolean(s.ready),
         connected: presenceMap[pid] !== false,
         deckValid: validateDeckCounts(s.trait, s.deck).valid,
@@ -183,6 +186,7 @@ export class FirebaseRoomClient {
           token,
           name: String(msg.name || '玩家 A').slice(0, 16),
           trait,
+          financeN: Math.max(20, Math.min(40, Math.floor(Number(msg.financeN ?? 28)))),
           deck,
           ready: false,
         },
@@ -328,6 +332,7 @@ export class FirebaseRoomClient {
           token: senderToken,
           name: String(msg.name || '玩家 B').slice(0, 16),
           trait,
+          financeN: Math.max(20, Math.min(40, Math.floor(Number(msg.financeN ?? 28)))),
           deck,
           ready: false,
         };
@@ -372,6 +377,9 @@ export class FirebaseRoomClient {
       if (msg.deck && validateDeckCounts(seat.trait, msg.deck).valid) {
         seat.deck = msg.deck;
       }
+      if (msg.financeN !== undefined) {
+        seat.financeN = Math.max(20, Math.min(40, Math.floor(Number(msg.financeN) || 28)));
+      }
       if (typeof msg.ready === 'boolean') {
         seat.ready = msg.ready;
       }
@@ -398,6 +406,8 @@ export class FirebaseRoomClient {
         p2Trait: room.seats.p2.trait,
         p1Deck: room.seats.p1.deck,
         p2Deck: room.seats.p2.deck,
+        p1FinanceN: room.seats.p1.financeN ?? 28,
+        p2FinanceN: room.seats.p2.financeN ?? 28,
         p1IsAI: false,
         p2IsAI: false,
       });
@@ -436,6 +446,28 @@ export class FirebaseRoomClient {
         return;
       }
       await this.hostBroadcastSfx('victory');
+      await this.hostSyncToFirebase();
+      return;
+    }
+
+    if (type === 'finance_op') {
+      const res = performFinanceOp(match, pid, msg.op);
+      if (!res.ok) {
+        await this.hostSendToastTo(pid, res.error || '理財操作失敗');
+        return;
+      }
+      await this.hostBroadcastSfx('cardPlace');
+      await this.hostSyncToFirebase(res.message);
+      return;
+    }
+
+    if (type === 'finance_commit') {
+      const res = commitFinanceStep(match, pid, msg.consumption);
+      if (!res.ok) {
+        await this.hostSendToastTo(pid, res.error || '理財結算失敗');
+        return;
+      }
+      await this.hostBroadcastSfx(match.phase === 'finished' ? 'victory' : 'reveal');
       await this.hostSyncToFirebase();
       return;
     }
@@ -532,6 +564,8 @@ export class FirebaseRoomClient {
         p2Trait: room.seats.p2.trait,
         p1Deck: room.seats.p1.deck,
         p2Deck: room.seats.p2.deck,
+        p1FinanceN: room.seats.p1.financeN ?? 28,
+        p2FinanceN: room.seats.p2.financeN ?? 28,
         p1IsAI: false,
         p2IsAI: false,
       });

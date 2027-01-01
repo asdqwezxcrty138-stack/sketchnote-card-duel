@@ -4,6 +4,8 @@ import {
   CROSS_PALACE_COMBOS,
   DREAM_SHOP_ITEMS,
   ELEMENTS,
+  FINANCE_BONDS,
+  FINANCE_CDS,
   MANSION_BY_ID,
   MOON_PHASES,
   PALACES,
@@ -20,16 +22,30 @@ import {
   syncMaxHp,
 } from '../engine/state.js';
 import {
+  computeFinanceUtilityPreview,
+  getFinanceFireTrueDmg,
+  getFinanceLeisureAtkBonus,
+  getFinanceTotalLoanPrincipal,
+  getFinanceWorkDR,
+} from '../engine/finance.js';
+import {
   buyDreamShopCard,
   chooseOtherworldDomain,
+  commitFinanceStep,
   declareNextJudgement,
+  performFinanceOp,
   resolveAllRemainingSlots,
   startNewRound,
   stepResolveNextSlot,
   submitPlacement,
   triggerDemonGateAction,
 } from '../engine/game.js';
-import { aiBuildPlacement, aiChooseOtherworldDomain, aiDeclareNextJudgement } from '../ai/bot.js';
+import {
+  aiBuildPlacement,
+  aiChooseOtherworldDomain,
+  aiDeclareNextJudgement,
+  aiRunFinancePhase,
+} from '../ai/bot.js';
 import { sfx } from '../audio/foley.js';
 import { RemoteClient } from '../net/client.js';
 import { FirebaseRoomClient } from '../net/firebase-room.js';
@@ -57,8 +73,19 @@ const ui = {
   p2Name: 'AI 對手',
   p1Trait: 'moon',
   p2Trait: 'judgement',
+  p1FinanceN: 28,
+  p2FinanceN: 28,
   p1Deck: { ...PRESET_DECKS.moon },
   p2Deck: { ...PRESET_DECKS.judgement },
+  // Finance modal draft controls
+  finDraft: {
+    cdTerm: 2,
+    cdAmount: 20,
+    bondTier: 'bond_ig',
+    bondAmount: 20,
+    loanAmount: 20,
+    consumption: null,
+  },
 
   match: null,
   activePid: 'p1', // whose placement is currently being edited
@@ -79,6 +106,7 @@ const ui = {
     showFbConfig: false,
     nickname: initialRoomParam ? '玩家 B' : '玩家 A',
     trait: initialRoomParam ? 'judgement' : 'moon',
+    financeN: 28,
     deck: { ...(initialRoomParam ? PRESET_DECKS.judgement : PRESET_DECKS.moon) },
     joinCode: initialRoomParam,
     room: null, // { code, status, seats: { p1, p2 } }
@@ -289,22 +317,31 @@ function startMatch() {
     p2Trait: ui.p2Trait,
     p1Deck: ui.p1Deck,
     p2Deck: ui.p2Deck,
+    p1FinanceN: ui.p1FinanceN,
+    p2FinanceN: ui.p2FinanceN,
     p1IsAI: false,
     p2IsAI: ui.mode === 'ai',
   });
   ui.screen = 'battle';
   ui.activePid = 'p1';
   ui.hotseatCurtain = null;
+  ui.finDraft.consumption = null;
   resetDrafts();
   beginRoundFlow();
   sfx.reveal();
   render({ scrollTop: true });
 }
 
-function beginRoundFlow() {
-  stopAutoPlay();
-  resetDrafts();
-  startNewRound(ui.match);
+function autoRunAIFinanceAndRoundStart() {
+  if (!ui.match) return;
+  if (ui.match.phase === 'finance_pre_r1' || ui.match.phase === 'finance_round_end') {
+    for (const pid of ['p1', 'p2']) {
+      const p = ui.match.players[pid];
+      if (p.isAI && p.trait === 'finance' && p.finance?.pendingPhase) {
+        aiRunFinancePhase(ui.match, pid);
+      }
+    }
+  }
   if (ui.match.phase === 'choose_otherworld' && ui.match.pendingOtherworldChoice) {
     const ownerPid = ui.match.pendingOtherworldChoice.ownerPid;
     if (ui.match.players[ownerPid].isAI) {
@@ -319,6 +356,14 @@ function beginRoundFlow() {
       declareNextJudgement(ui.match, pid, dec.slot, dec.theme);
     }
   }
+}
+
+function beginRoundFlow() {
+  stopAutoPlay();
+  resetDrafts();
+  ui.finDraft.consumption = null;
+  startNewRound(ui.match);
+  autoRunAIFinanceAndRoundStart();
   ui.activePid = 'p1';
   ui.hotseatCurtain = null;
 }
@@ -522,6 +567,7 @@ function stepResolveOne() {
     return;
   }
   const rep = stepResolveNextSlot(ui.match);
+  autoRunAIFinanceAndRoundStart();
   if (rep) {
     const hasDmg = rep.logs.some((l) => l.kind === 'damage');
     const hasDef = rep.logs.some((l) => l.kind === 'defense');
@@ -569,6 +615,7 @@ function resolveAllNow() {
     return;
   }
   resolveAllRemainingSlots(ui.match);
+  autoRunAIFinanceAndRoundStart();
   if (ui.match.phase === 'finished') sfx.victory();
   else sfx.clashHit();
   render();
@@ -583,6 +630,8 @@ function resolveAllNow() {
 function renderTopbar() {
   const inBattle = ui.screen === 'battle' && ui.match;
   const phaseLabels = {
+    finance_pre_r1: '開局前初始理財（Pre-R1）',
+    finance_round_end: '輪末金融理財與消費結算',
     choose_otherworld: '選擇展開【異界空間】',
     declare_judgement: '宣告下輪審判',
     placement: '階段二：暗置排陣',
@@ -610,7 +659,7 @@ function renderTopbar() {
         }
       </div>
       <div class="topbar-right">
-        <span style="font-size:0.74rem;color:var(--ink-soft);font-family:var(--font-num);font-weight:700;">v1.7</span>
+        <span style="font-size:0.74rem;color:var(--ink-soft);font-family:var(--font-num);font-weight:700;">v1.8</span>
         <button class="btn btn-sm" data-action="open-rules">📖 規則速查表</button>
         <button class="btn btn-sm" data-action="toggle-mute">${ui.muted ? '🔇 靜音' : '🔊 音效'}</button>
         ${
@@ -766,6 +815,16 @@ function renderRemoteLobbySection() {
               )
               .join('')}
           </div>
+          ${
+            mySeat.trait === 'finance'
+              ? `
+            <div class="finance-n-bar">
+              <span>🏖️ 【金融一】開局標記自訂：<strong>休閒 ${mySeat.financeN ?? ui.remote.financeN} 張</strong> ／ <strong>工作 ${60 - (mySeat.financeN ?? ui.remote.financeN)} 張</strong></span>
+              <input type="range" min="20" max="40" value="${mySeat.financeN ?? ui.remote.financeN}" data-input="remote-finance-n" />
+            </div>
+          `
+              : ''
+          }
         </div>
 
         <div class="sketch-box player-setup-panel" style="display:flex;flex-direction:column;justify-content:center;">
@@ -866,6 +925,16 @@ function renderLobby() {
             )
             .join('')}
         </div>
+        ${
+          curTrait === 'finance'
+            ? `
+          <div class="finance-n-bar">
+            <span>🏖️ 【金融一】開局標記自訂（n ∈ [20, 40]）：<strong>休閒 ${isP1 ? ui.p1FinanceN : ui.p2FinanceN} 張</strong> ／ <strong>工作 ${60 - (isP1 ? ui.p1FinanceN : ui.p2FinanceN)} 張</strong></span>
+            <input type="range" min="20" max="40" value="${isP1 ? ui.p1FinanceN : ui.p2FinanceN}" data-input="${isP1 ? 'p1-finance-n' : 'p2-finance-n'}" />
+          </div>
+        `
+            : ''
+        }
       </section>
     `;
   };
@@ -877,7 +946,7 @@ function renderLobby() {
         <div class="lobby-hero-title">
           <span class="hl-circle">1 vs 1</span>
           <h1><span class="hl-yellow">心理博弈卡牌對戰</span></h1>
-          <p class="lobby-hero-sub">完整實作《基礎規則 v1.3》與七大專屬特性：《月華一》《審判一》《星宿一》《時序一》《善惡一》《夢貘一》《異界一》</p>
+          <p class="lobby-hero-sub">完整實作《基礎規則 v1.3》與八大專屬特性：《月華一》《審判一》《星宿一》《時序一》《善惡一》《夢貘一》《異界一》《金融一》</p>
         </div>
         ${getIconSvg('playerRight', 64)}
       </div>
@@ -1626,6 +1695,75 @@ function renderTraitResources(p, pid, isSelfActive) {
     }
   }
 
+  // === 金融一 v1.1 Resources ===
+  if (p.trait === 'finance' && p.finance) {
+    const f = p.finance;
+    const totalLoan = getFinanceTotalLoanPrincipal(p);
+    const lPct = (getFinanceLeisureAtkBonus(p) * 100).toFixed(1);
+    const wPct = (getFinanceWorkDR(p) * 100).toFixed(1);
+    const fTrue = getFinanceFireTrueDmg(p);
+    const cdTxt = f.cds.length
+      ? f.cds.map((c) => `${c.name} $${fmtNum(c.principal)}(剩${c.remainingRounds}輪)`).join('、')
+      : '無';
+    const bondTxt = f.bonds.length
+      ? f.bonds.map((b) => `${b.name} $${fmtNum(b.principal)}(剩${b.remainingRounds}輪)`).join('、')
+      : '無';
+    const loanTxt = f.loans.length
+      ? f.loans.map((l) => `$${fmtNum(l.principal)}(剩${l.remainingRounds}輪)`).join('、')
+      : '無';
+
+    addChip('yellow', `💰 現金 $${fmtNum(f.cash)}｜專投 $${fmtNum(f.investCash)}｜活存 $${fmtNum(f.savings)}`, {
+      icon: 'finance',
+      title: `${p.name} 財務與持倉總覽（公開）`,
+      badge: `休${f.leisureCount}/工${60 - f.leisureCount}`,
+      body: `• <strong>生活現金</strong>：$${fmtNum(f.cash)}（可消費／投資／還貸）<br/>• <strong>專用投資金</strong>：$${fmtNum(f.investCash)}（僅可定存／債券／股票，不計活存息）<br/>• <strong>活存餘額</strong>：$${fmtNum(f.savings)}（下輪末 +10% 派息）<br/>• <strong>股票</strong>：${f.shares} 股 × 獨立市價 $${f.stockPrice.toFixed(1)} = $${fmtNum(f.shares * f.stockPrice)}（5% 股息）<br/>• <strong>定存</strong>：${cdTxt}<br/>• <strong>債券</strong>：${bondTxt}<br/>• <strong>貸款</strong>：${loanTxt}`,
+      wide: true,
+    });
+
+    addChip(f.utility > 0 ? 'green' : '', `📈 效用 U=${fmtNum(f.utility)}（休+${lPct}%／工-${wPct}%）`, {
+      icon: 'finance',
+      title: `本輪個人效用 U = ${fmtNum(f.utility)}`,
+      badge: '雙時刻增幅',
+      body: `• <strong>【休閒時刻】</strong>：主動攻擊傷害 <strong>+${lPct}%</strong>（上限 +170%）；攻擊命中即時賺副業 <strong>+$2/擊</strong>（每輪上限 $6）。<br/>• <strong>【工作時刻】</strong>：承受最終傷害降低 <strong>-${wPct}%</strong>（上限 -45%）；有效結算每張輪末領 <strong>$10 工資</strong>。`,
+      extra: '第 1 輪 U=0 無增幅；被無效化之牌不計入 Nt / Lt 與副業變現。',
+      wide: true,
+    });
+
+    if (f.fireActive) {
+      addChip('red', `🔥 FIRE 財富自由（穿防盾40%＋真傷${fmtNum(fTrue)}）`, {
+        icon: 'finance',
+        title: '【財富自由 FIRE】啟動中！',
+        badge: '終極強化',
+        body: `僅於打出【休閒】攻擊牌時觸發：<br/>• 穿透敵方 <strong>40% 常駐被動減傷</strong><br/>• 撞上對應《屬性盾》造成 <strong>40% 穿透傷害且免除敵方反傷</strong><br/>• 附加 <strong>${fmtNum(fTrue)} 點無屬性固定真實傷害</strong>（上限 10；遭物理防禦／閃避／無敵完全歸零時不觸發）。`,
+        wide: true,
+      });
+    } else {
+      addChip('', `💵 副業 $${fmtNum(f.sideHustleRound)}/$6｜工${f.workPlayedRound} 休${f.leisurePlayedRound}`, {
+        icon: 'finance',
+        title: '本輪工資與副業進度',
+        badge: '輪內累計',
+        body: `• 本輪已結算【工作】牌：<strong>${f.workPlayedRound} 張</strong>（輪末發放 $${f.workPlayedRound * 10} 工資）<br/>• 本輪已結算【休閒】牌：<strong>${f.leisurePlayedRound} 張</strong>（影響下輪效用倍率）<br/>• 本輪副業變現：<strong>$${fmtNum(f.sideHustleRound)} / $6</strong><br/>• 嚴格 FIRE 門檻：輪末無未清償貸款（D=0）、無貸款違約，且被動投資收入 <strong>≥ $8</strong>。`,
+      });
+    }
+
+    if (totalLoan > 0) {
+      addChip('red', `🏦 負債 $${fmtNum(totalLoan)} (-${fmtNum(totalLoan * 0.08)}U · 禁FIRE)`, {
+        icon: 'finance',
+        title: `未清償貸款本金 $${fmtNum(totalLoan)} / $60`,
+        badge: '背債禁FIRE',
+        body: `• 每輪支付 <strong>15% 利息（$${fmtNum(totalLoan * 0.15)}）</strong>，固定 2 輪到期還本（可於 Step D 提前還清）。<br/>• 持有期間每輪扣除效用負債壓力 <strong>-${fmtNum(totalLoan * 0.08)}</strong>，且嚴格禁止觸發【財富自由 FIRE】！`,
+      });
+    }
+    if (f.bankrupt) {
+      addChip('dark', '☠️ 信用破產', {
+        icon: 'finance',
+        title: '永久狀態：【信用破產】',
+        badge: '永久負面',
+        body: '因貸款強制清算後仍存缺口而觸發：本場對局永久<strong>不可再申請新貸款，亦不可再認購任何新債券</strong>（仍可使用活存、定存與股票）。',
+      });
+    }
+  }
+
   return chips.join('');
 }
 
@@ -1656,6 +1794,13 @@ function renderCardHtml(card, opts = {}) {
   if (card.polluted) {
     markTags.push(`<span class="card-mark-tag polluted">☣ 汙染</span>`);
   }
+  if (card.finTag) {
+    markTags.push(
+      card.finTag === 'leisure'
+        ? `<span class="card-mark-tag fin-leisure">🏖️ 休閒</span>`
+        : `<span class="card-mark-tag fin-work">💼 工作</span>`
+    );
+  }
   const markHtml = markTags.length ? `<div class="card-mark-row">${markTags.join('')}</div>` : '';
 
   return `
@@ -1667,7 +1812,8 @@ function renderCardHtml(card, opts = {}) {
          ${card.causeMark ? `data-note-cause="${card.causeMark}"` : ''}
          ${card.dreamWalk ? `data-note-dreamwalk="1"` : ''}
          ${card.owColor ? `data-note-owcolor="${card.owColor}"` : ''}
-         ${card.polluted ? `data-note-polluted="1"` : ''}>
+         ${card.polluted ? `data-note-polluted="1"` : ''}
+         ${card.finTag ? `data-note-fintag="${card.finTag}"` : ''}>
       <div class="card-cat-bar ${def.category}"></div>
       ${getIconSvg(def.icon, compact ? 24 : 28)}
       <div class="card-title">${def.name}</div>
@@ -1908,6 +2054,13 @@ function renderSlotBox(pid, slotIdx) {
   if (order.card.polluted) {
     tags.push(`<span class="slot-mini-tag purple">☣汙染</span>`);
   }
+  if (order.card.finTag) {
+    tags.push(
+      order.card.finTag === 'leisure'
+        ? `<span class="slot-mini-tag">🏖️休</span>`
+        : `<span class="slot-mini-tag blue">💼工</span>`
+    );
+  }
 
   const noteExtras = [];
   if (shieldElems.length > 0) noteExtras.push(`鎖定防守：${shieldElems.map((el) => ELEMENTS[el].name).join('、')}盾`);
@@ -1926,6 +2079,7 @@ function renderSlotBox(pid, slotIdx) {
          ${order.card.dreamWalk ? `data-note-dreamwalk="1"` : ''}
          ${order.card.owColor ? `data-note-owcolor="${order.card.owColor}"` : ''}
          ${order.card.polluted ? `data-note-polluted="1"` : ''}
+         ${order.card.finTag ? `data-note-fintag="${order.card.finTag}"` : ''}
          ${noteExtras.length ? `data-note-extra="${noteExtras.join('｜').replace(/"/g, '&quot;')}"` : ''}
          ${isEditing ? `data-note-hint="${holdingCard ? '點擊替換此格卡牌' : '點擊修改設定或退回手牌'}"` : ''}>
       ${getIconSvg(def.icon, 28)}
@@ -1950,9 +2104,15 @@ function renderClashBoard() {
     isRemoteBattle() &&
     m.phase === 'choose_otherworld' &&
     m.pendingOtherworldChoice?.ownerPid !== ui.remote.yourPid;
+  const remoteWaitingFinance =
+    isRemoteBattle() &&
+    (m.phase === 'finance_pre_r1' || m.phase === 'finance_round_end') &&
+    !m.players[ui.remote.yourPid]?.finance?.pendingPhase;
 
   let headerRight = '';
-  if (remoteWaitingOwChoice) {
+  if (remoteWaitingFinance) {
+    headerRight = `<span class="chip yellow">⏳ 等待對手完成《金融一》資產配置與消費結算…</span>`;
+  } else if (remoteWaitingOwChoice) {
     headerRight = `<span class="chip purple">⏳ 等待對手選擇展開【異界空間】…</span>`;
   } else if (remoteWaitingDeclare) {
     headerRight = `<span class="chip yellow">⏳ 等待對手秘密宣告下一輪審判領域…</span>`;
@@ -2203,6 +2363,176 @@ function renderBattle() {
 // =========================================================================
 // MODALS
 // =========================================================================
+
+function renderFinanceModal() {
+  const m = ui.match;
+  if (!m || (m.phase !== 'finance_pre_r1' && m.phase !== 'finance_round_end')) return '';
+  let pid = null;
+  if (isRemoteBattle()) {
+    const mine = ui.remote.yourPid;
+    if (m.players[mine]?.finance?.pendingPhase) pid = mine;
+  } else {
+    pid = ['p1', 'p2'].find((id) => !m.players[id].isAI && m.players[id].finance?.pendingPhase);
+  }
+  if (!pid) return '';
+  const p = m.players[pid];
+  const f = p.finance;
+  const isPreR1 = f.pendingPhase === 'pre_r1';
+  const totalInvestAvail = Math.round((f.investCash + f.cash) * 100) / 100;
+  const totalLoan = getFinanceTotalLoanPrincipal(p);
+  const maxCash = Math.floor(f.cash * 10) / 10;
+
+  // Default consumption draft to min(cash, 20) (avoiding accidental low-consumption penalty!)
+  if (!isPreR1 && (ui.finDraft.consumption === null || ui.finDraft.consumption > f.cash)) {
+    ui.finDraft.consumption = Math.min(Math.floor(f.cash), 20);
+  }
+  const ctVal = isPreR1 ? 0 : Math.max(0, Math.min(f.cash, Number(ui.finDraft.consumption ?? 0)));
+  const preview = isPreR1 ? null : computeFinanceUtilityPreview(p, ctVal);
+  const maxBuyShares = f.stockPrice > 0 ? Math.floor(totalInvestAvail / f.stockPrice) : 0;
+
+  return `
+    <div class="modal-backdrop">
+      <div class="sketch-box taped modal-card wide">
+        <div class="modal-head">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            ${getIconSvg('finance', 32)}
+            <div>
+              <strong style="font-size:1.15rem;">💼 ${p.name} — ${isPreR1 ? '開局前初始理財（Pre-R1）' : `第 ${m.round} 輪末：金融投資與消費結算`}</strong>
+              <div style="font-size:0.8rem;color:var(--ink-soft);">
+                ${isPreR1 ? '此時段不進行消費、不計息，可將專用投資金 $20（或合併生活現金／貸款）預先投入定存、債券或股票。' : '請自由操作五大金融工具並設定本輪消費 Ct（低消 $20）；結算後剩餘生活現金將自動轉入活存（下輪 +10% 派息）。'}
+              </div>
+            </div>
+          </div>
+          ${f.bankrupt ? '<span class="chip dark">☠️ 信用破產（禁貸／禁新債）</span>' : ''}
+        </div>
+
+        <div class="fin-kpi-strip">
+          <span class="chip yellow">💵 生活現金 $${fmtNum(f.cash)}</span>
+          <span class="chip blue">🎯 專用投資金 $${fmtNum(f.investCash)}</span>
+          <span class="chip green">📈 可用於投資 $${fmtNum(totalInvestAvail)}</span>
+          <span class="chip">📊 股票 ${f.shares} 股（$${f.stockPrice.toFixed(1)}）</span>
+          ${!isPreR1 ? `<span class="chip ${f.passiveIncomeRound >= 8 ? 'green' : ''}">✨ 本輪被動收入 $${fmtNum(f.passiveIncomeRound)} / $8</span>` : ''}
+          ${totalLoan > 0 ? `<span class="chip red">🏦 貸款 $${fmtNum(totalLoan)} / $60</span>` : ''}
+        </div>
+
+        ${
+          !isPreR1 && f.lastRoundLogs?.length > 0
+            ? `
+          <div class="fin-auto-recap">
+            <strong>📋 Step A～C 自動結算明細：</strong>
+            ${f.lastRoundLogs.map((l) => `<div>• ${l.text}</div>`).join('')}
+          </div>
+        `
+            : ''
+        }
+
+        <div class="fin-tools-grid">
+          <div class="fin-tool-card">
+            <div class="fin-tool-head"><strong>🏦 1. 定期存款（鎖死無違約）</strong><span class="chip">定存 ${f.cds.length} 筆</span></div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;margin:6px 0;">
+              ${FINANCE_CDS.map(
+                (c) =>
+                  `<button class="btn btn-xs ${ui.finDraft.cdTerm === c.term ? 'btn-primary' : ''}" data-action="fin-set-cd-term" data-term="${c.term}">${c.term}輪(${Math.round(c.returnRate * 100)}%)</button>`
+              ).join('')}
+            </div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              <button class="btn btn-xs" data-action="fin-op" data-pid="${pid}" data-kind="buy_cd" data-amt="10" ${totalInvestAvail < 10 ? 'disabled' : ''}>投 $10</button>
+              <button class="btn btn-xs btn-primary" data-action="fin-op" data-pid="${pid}" data-kind="buy_cd" data-amt="20" ${totalInvestAvail < 20 ? 'disabled' : ''}>投 $20</button>
+              ${f.investCash >= 1 ? `<button class="btn btn-xs" data-action="fin-op" data-pid="${pid}" data-kind="buy_cd" data-amt="${f.investCash}">全投專投($${fmtNum(f.investCash)})</button>` : ''}
+            </div>
+            ${f.cds.length ? `<div class="fin-hold-line">持有：${f.cds.map((c) => `${c.term}輪$${fmtNum(c.principal)}(剩${c.remainingRounds})`).join('、')}</div>` : ''}
+          </div>
+
+          <div class="fin-tool-card">
+            <div class="fin-tool-head"><strong>📜 2. 債券市場（每輪每檔上限 $30）</strong><span class="chip">債券 ${f.bonds.length} 筆</span></div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;margin:6px 0;">
+              ${FINANCE_BONDS.map(
+                (b) =>
+                  `<button class="btn btn-xs ${ui.finDraft.bondTier === b.id ? 'btn-primary' : ''}" data-action="fin-set-bond-tier" data-tier="${b.id}" ${f.bankrupt ? 'disabled' : ''}>${b.name.slice(0, 3)} ${Math.round(b.couponRate * 100)}%/違${Math.round(b.defaultRate * 100)}%</button>`
+              ).join('')}
+            </div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              <button class="btn btn-xs" data-action="fin-op" data-pid="${pid}" data-kind="buy_bond" data-amt="10" ${f.bankrupt || totalInvestAvail < 10 ? 'disabled' : ''}>買 $10</button>
+              <button class="btn btn-xs btn-primary" data-action="fin-op" data-pid="${pid}" data-kind="buy_bond" data-amt="20" ${f.bankrupt || totalInvestAvail < 20 ? 'disabled' : ''}>買 $20</button>
+              <button class="btn btn-xs" data-action="fin-op" data-pid="${pid}" data-kind="buy_bond" data-amt="30" ${f.bankrupt || totalInvestAvail < 30 ? 'disabled' : ''}>買 $30</button>
+            </div>
+            ${f.bonds.length ? `<div class="fin-hold-line">持有：${f.bonds.map((b) => `${b.name.slice(0, 3)}$${fmtNum(b.principal)}(剩${b.remainingRounds})`).join('、')}</div>` : ''}
+          </div>
+
+          <div class="fin-tool-card">
+            <div class="fin-tool-head"><strong>📈 3. 股票（市價 $${f.stockPrice.toFixed(1)} · 股息 5%）</strong><span class="chip">${f.shares} 股</span></div>
+            <div style="font-size:0.74rem;color:var(--ink-soft);margin:4px 0 6px;">每輪 [-20%, +40%] 獨立波動（下限 $2.0），隨時整股變現。</div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              <button class="btn btn-xs btn-primary" data-action="fin-op" data-pid="${pid}" data-kind="buy_stock" data-shares="1" ${maxBuyShares < 1 ? 'disabled' : ''}>買 1 股</button>
+              <button class="btn btn-xs" data-action="fin-op" data-pid="${pid}" data-kind="buy_stock" data-shares="2" ${maxBuyShares < 2 ? 'disabled' : ''}>買 2 股</button>
+              <button class="btn btn-xs" data-action="fin-op" data-pid="${pid}" data-kind="buy_stock" data-shares="${maxBuyShares}" ${maxBuyShares < 1 ? 'disabled' : ''}>全買(${maxBuyShares}股)</button>
+              <button class="btn btn-xs btn-danger" data-action="fin-op" data-pid="${pid}" data-kind="sell_stock" data-shares="1" ${f.shares < 1 ? 'disabled' : ''}>賣 1 股</button>
+              <button class="btn btn-xs btn-danger" data-action="fin-op" data-pid="${pid}" data-kind="sell_stock" data-shares="${f.shares}" ${f.shares < 1 ? 'disabled' : ''}>全賣</button>
+            </div>
+          </div>
+
+          <div class="fin-tool-card">
+            <div class="fin-tool-head"><strong>💳 4. 貸款（固定 2 輪 · 息 15% · 上限 $60）</strong><span class="chip ${totalLoan > 0 ? 'red' : ''}">$${fmtNum(totalLoan)}</span></div>
+            <div style="font-size:0.74rem;color:var(--ink-soft);margin:4px 0 6px;">負債壓力 -0.08×D，背債禁 FIRE；僅能以生活現金提前還本。</div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              <button class="btn btn-xs" data-action="fin-op" data-pid="${pid}" data-kind="take_loan" data-amt="10" ${f.bankrupt || totalLoan + 10 > 60 ? 'disabled' : ''}>借 $10</button>
+              <button class="btn btn-xs" data-action="fin-op" data-pid="${pid}" data-kind="take_loan" data-amt="20" ${f.bankrupt || totalLoan + 20 > 60 ? 'disabled' : ''}>借 $20</button>
+              <button class="btn btn-xs btn-primary" data-action="fin-op" data-pid="${pid}" data-kind="repay_loan" data-amt="10" ${totalLoan <= 0 || f.cash < 1 ? 'disabled' : ''}>還 $10</button>
+              <button class="btn btn-xs btn-primary" data-action="fin-op" data-pid="${pid}" data-kind="repay_loan" data-amt="${totalLoan}" ${totalLoan <= 0 || f.cash < 1 ? 'disabled' : ''}>全還($${fmtNum(Math.min(totalLoan, f.cash))})</button>
+            </div>
+          </div>
+        </div>
+
+        ${
+          !isPreR1 && preview
+            ? `
+          <div class="fin-consume-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <strong>🍽️ Step D：設定本輪消費金額 Ct（低消 $20，剩餘生活現金自動轉入活存 +10%/輪）</strong>
+              <span class="hl-yellow" style="font-family:var(--font-num);font-size:1.05rem;">Ct = $${fmtNum(ctVal)} / $${fmtNum(f.cash)}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;">
+              <input type="range" min="0" max="${Math.floor(f.cash)}" step="1" value="${Math.floor(ctVal)}" data-input="fin-consume" style="flex:1;min-width:180px;" />
+              <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                ${[20, 30, 45, 65]
+                  .filter((v) => v <= f.cash)
+                  .map((v) => `<button class="btn btn-xs" data-action="fin-set-consume" data-amt="${v}">$${v}</button>`)
+                  .join('')}
+                <button class="btn btn-xs" data-action="fin-set-consume" data-amt="${maxCash}">全消費($${fmtNum(maxCash)})</button>
+              </div>
+            </div>
+            <div class="fin-preview-grid">
+              <div>📊 下輪效用：<strong>U = ${fmtNum(preview.utility)}</strong>（休閒攻 <strong>+${preview.nextLeisurePct.toFixed(1)}%</strong>／工作減 <strong>-${preview.nextWorkPct.toFixed(1)}%</strong>）</div>
+              <div>🏦 剩餘自動轉活存：<strong>$${fmtNum(Math.max(0, f.cash - ctVal))}</strong>（下輪派息 +$${fmtNum(Math.max(0, f.cash - ctVal) * 0.1)}）</div>
+              <div>
+                ${
+                  preview.lowDefault
+                    ? `<span style="color:var(--red);font-weight:700;">⚠ 低消違約（缺 $${fmtNum(preview.gap)}）：扣實血 ${preview.lowHpPenalty}、永扣上限 ${preview.lowMaxHpPenalty}、下輪 U 折半！</span>`
+                    : `💚 QoL 生活品質回血：<strong>+${fmtNum(preview.qolHeal)} 血</strong>`
+                }
+              </div>
+              <div>
+                ${
+                  preview.willFire
+                    ? `<span style="color:var(--red);font-weight:700;">🔥 下輪正式啟動【財富自由 FIRE】（穿防盾 40% ＋ 真傷 ${fmtNum(preview.nextFireTrueDmg)}）！</span>`
+                    : `<span>未啟動 FIRE（需 D=0、無貸款違約且被動收入 ≥ $8，目前 $${fmtNum(f.passiveIncomeRound)}）</span>`
+                }
+              </div>
+            </div>
+          </div>
+        `
+            : ''
+        }
+
+        <div style="text-align:right;margin-top:14px;">
+          <button class="btn btn-primary" data-action="fin-commit" data-pid="${pid}">
+            ${isPreR1 ? '✓ 完成開局前初始理財，進入第 1 輪抽牌！' : `✓ 確認消費 $${fmtNum(ctVal)} 並完成本輪經濟結算`}
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
 
 function renderOtherworldChoiceModal() {
   const m = ui.match;
@@ -2701,6 +3031,7 @@ function renderRulesModal() {
     { id: 'virtue_sin', label: '善惡一 v1.2' },
     { id: 'dream', label: '夢貘一 v1.2' },
     { id: 'otherworld', label: '異界一 v1.1' },
+    { id: 'finance', label: '金融一 v1.1' },
   ];
 
   const bodies = {
@@ -2784,6 +3115,14 @@ function renderRulesModal() {
         <li><strong>唯一一次 10 行動【異界空間】：</strong>最高層 ≥5 時因「敵方 10 張手牌全汙染」或「絕境鎖血 1 HP（下輪 +5 怨念開）」展開（平手自選）。雙方【怨念】轉【苦痛】、輪次 ≥5/+1、≥10/+2 敵怨念、我方固定 +3【苦痛】、0→1 保底。空間內免死、封鎖非影魔召喚物、單傷轉移 1 苦痛（歸零補 1）、互傷各 +1。第 10 格結束每層苦痛造成 <strong>2 點絕對穿透暗傷（≥20 層翻倍 4 點/層）</strong>；雙負血比血量高者勝；雙方存活則清除進化層數與三色標記。</li>
       </ul>
     `,
+    finance: `
+      <p><strong>開局分帳與自訂標記（v1.1 / v2.6 基準，60 張純基礎牌）：</strong>開局自訂 <strong>n ∈ [20, 40]</strong> 張【休閒】與 60−n 張【工作】標記；配發生活現金 <strong>$20</strong> ＋ 專用投資金 <strong>$20</strong>（僅可定存／債券／股票，不計活存息），於第 1 輪抽牌前執行 Pre-R1 初始理財。</p>
+      <ul>
+        <li><strong>雙時刻戰鬥與副業：</strong>第 1 輪 U=0 無增幅。<strong>【休閒】</strong>格攻傷 <strong>+4.5%×U</strong>（上限 +170%；雷劍抓閃避 +2 不吃倍率），主動攻擊命中即時賺副業 <strong>+$2/擊</strong>（每輪上限 $6）。<strong>【工作】</strong>格最終減傷 <strong>1.6%×U</strong>（上限 45%；不減免【苦痛】處刑），每張有效結算輪末領 <strong>$10 工資</strong>。</li>
+        <li><strong>五大金融工具：</strong>活存（隔輪 +10% 息，剩餘現金自動轉入）、定存（1/2/3 輪返 112%/138%/172%，僅淨利計 FIRE）、債券（投資級 2R 22%/違3%、高收益 2R 38%/違10%、垃圾債 3R 55%/違15%，單檔每輪上限 $30）、股票（起價 $10 下限 $2，每輪 [-20%, +40%] 獨立波動＋5% 股息）、貸款（固定 2 輪 15%/輪、上限 $60、負債壓力 -0.08×D 且背債禁 FIRE；違約強制賣股後扣實血 ceil(0.8×缺口)＋永扣上限 ceil(缺口) 並永久【信用破產】）。</li>
+        <li><strong>效用、低消與嚴格 FIRE：</strong><code>U = max(0, 0.75×max(0, Ct−20)^0.85×(1+0.25×Lt) + 2.2×Lt − 0.08×D)</code>；<code>Ct &lt; $20</code> 扣實血 ceil(1.2×gap)＋永扣上限 ceil(0.5×gap)＋下輪 U 折半；<code>Ct &gt; $20</code> QoL 回血 <code>min(3, 0.08×(Ct−20))</code>。當輪 <strong>D=0、無貸款違約且被動收入 ≥ $8</strong> 啟動【財富自由 FIRE】：【休閒】攻擊<strong>穿防 40%、穿盾 40%（免反傷）＋附固定真傷 min(10, 0.18×U)</strong>！</li>
+      </ul>
+    `,
   };
 
   return `
@@ -2829,6 +3168,7 @@ function render(opts = {}) {
     ${renderDeckEditorModal()}
     ${renderViewDeckModal()}
     ${renderDreamShopModal()}
+    ${renderFinanceModal()}
     ${renderOtherworldChoiceModal()}
     ${renderJudgementDeclareModal()}
     ${renderSlotConfigModal()}
@@ -2970,6 +3310,13 @@ function showStickyNoteForTarget(targetEl, clientX, clientY) {
     if (targetEl.dataset.notePolluted) {
       extras.push(
         '<div><strong>☣ 【汙染】標記</strong>：異界方打出可轉化三色進化並累計單輪傳染（3/4/5張→傳敵1/2/3張）；敵方未打出則滯留手牌不棄牌，打出自身 +1【怨念】</div>'
+      );
+    }
+    if (targetEl.dataset.noteFintag) {
+      extras.push(
+        targetEl.dataset.noteFintag === 'leisure'
+          ? '<div><strong>🏖️ 【休閒】標記（金融一）</strong>：攻擊享 +4.5%×U（上限 170%）與副業 +$2/擊（上限 $6）；FIRE 狀態下穿防穿盾 40%（免反傷）＋附固定真傷！</div>'
+          : '<div><strong>💼 【工作】標記（金融一）</strong>：受最終傷害降低 1.6%×U（上限 45%），且有效結算時於輪末領取 $10 工資！</div>'
       );
     }
     if (targetEl.dataset.noteExtra) {
@@ -3176,6 +3523,7 @@ appEl.addEventListener('click', (e) => {
         type: 'create_room',
         name: ui.remote.nickname || '玩家 A',
         trait: ui.remote.trait,
+        financeN: ui.remote.financeN,
         deck: ui.remote.deck,
       },
       ui.remote.serverOrigin || null
@@ -3193,6 +3541,7 @@ appEl.addEventListener('click', (e) => {
         code,
         name: ui.remote.nickname || '玩家 B',
         trait: ui.remote.trait,
+        financeN: ui.remote.financeN,
         deck: ui.remote.deck,
       },
       ui.remote.serverOrigin || null
@@ -3245,6 +3594,64 @@ appEl.addEventListener('click', (e) => {
   } else if (action === 'set-judge-theme') {
     ui.judgeDraftTheme = btn.dataset.theme;
     render();
+  } else if (action === 'fin-set-cd-term') {
+    ui.finDraft.cdTerm = Number(btn.dataset.term);
+    render();
+  } else if (action === 'fin-set-bond-tier') {
+    ui.finDraft.bondTier = btn.dataset.tier;
+    render();
+  } else if (action === 'fin-set-consume') {
+    ui.finDraft.consumption = Number(btn.dataset.amt);
+    render();
+  } else if (action === 'fin-op') {
+    const pid = btn.dataset.pid;
+    const kind = btn.dataset.kind;
+    const op = { kind };
+    if (kind === 'buy_cd') {
+      op.term = ui.finDraft.cdTerm;
+      op.amount = Number(btn.dataset.amt);
+    } else if (kind === 'buy_bond') {
+      op.tierId = ui.finDraft.bondTier;
+      op.amount = Number(btn.dataset.amt);
+    } else if (kind === 'buy_stock' || kind === 'sell_stock') {
+      op.shares = Number(btn.dataset.shares);
+    } else if (kind === 'take_loan' || kind === 'repay_loan') {
+      op.amount = Number(btn.dataset.amt);
+    }
+    if (isRemoteBattle()) {
+      remoteClient.send({ type: 'finance_op', op });
+    } else {
+      const res = performFinanceOp(ui.match, pid, op);
+      if (!res.ok) showToast(res.error);
+      else {
+        sfx.cardPlace();
+        showToast(res.message);
+        // Keep consumption within remaining living cash
+        const cashNow = ui.match.players[pid].finance.cash;
+        if (ui.finDraft.consumption !== null && ui.finDraft.consumption > cashNow) {
+          ui.finDraft.consumption = Math.floor(cashNow);
+        }
+      }
+      render();
+    }
+  } else if (action === 'fin-commit') {
+    const pid = btn.dataset.pid;
+    const p = ui.match.players[pid];
+    const ct = p.finance.pendingPhase === 'pre_r1' ? 0 : Number(ui.finDraft.consumption ?? 0);
+    if (isRemoteBattle()) {
+      remoteClient.send({ type: 'finance_commit', consumption: ct });
+      ui.finDraft.consumption = null;
+    } else {
+      const res = commitFinanceStep(ui.match, pid, ct);
+      if (!res.ok) {
+        showToast(res.error);
+      } else {
+        ui.finDraft.consumption = null;
+        autoRunAIFinanceAndRoundStart();
+        sfx.reveal();
+      }
+      render();
+    }
   } else if (action === 'choose-otherworld-domain') {
     const pid = btn.dataset.pid;
     const domType = btn.dataset.domain;
@@ -3364,6 +3771,10 @@ appEl.addEventListener('click', (e) => {
         p.otherworld.mirror = Math.min(20, p.otherworld.mirror + 3);
         p.otherworld.rule = Math.min(20, p.otherworld.rule + 3);
         p.otherworld.endless = Math.min(20, p.otherworld.endless + 3);
+      } else if (p.trait === 'finance') {
+        p.finance.cash += 20;
+        p.finance.utility += 15;
+        p.finance.fireActive = true;
       } else if (p.trait === 'virtue_sin') {
         p.virtueSin.merit += 10;
         p.virtueSin.sin += 10;
@@ -3407,6 +3818,20 @@ appEl.addEventListener('input', (e) => {
   else if (k === 'remote-code') ui.remote.joinCode = e.target.value.toUpperCase();
   else if (k === 'remote-server') ui.remote.serverOrigin = e.target.value;
   else if (k === 'fb-config') ui.remote.fbConfigDraft = e.target.value;
+  else if (k === 'p1-finance-n') {
+    ui.p1FinanceN = Math.max(20, Math.min(40, Number(e.target.value) || 28));
+    render();
+  } else if (k === 'p2-finance-n') {
+    ui.p2FinanceN = Math.max(20, Math.min(40, Number(e.target.value) || 28));
+    render();
+  } else if (k === 'remote-finance-n') {
+    ui.remote.financeN = Math.max(20, Math.min(40, Number(e.target.value) || 28));
+    remoteClient.send({ type: 'update_setup', financeN: ui.remote.financeN });
+    render();
+  } else if (k === 'fin-consume') {
+    ui.finDraft.consumption = Number(e.target.value) || 0;
+    render();
+  }
 });
 
 appEl.addEventListener('change', (e) => {

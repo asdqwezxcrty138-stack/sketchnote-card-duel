@@ -1,5 +1,5 @@
 // Complete card, element, trait, constellation, combo, and preset deck definitions
-// Strictly aligned with Base Rules v1.3 and all 7 Trait Rulebooks (月華一 / 審判一 / 星宿一 / 時序一 / 善惡一 / 夢貘一 v1.2, 異界一 v1.1)
+// Strictly aligned with Base Rules v1.3 and all 8 Trait Rulebooks (月華一 / 審判一 / 星宿一 / 時序一 / 善惡一 / 夢貘一 v1.2, 異界一 v1.1, 金融一 v1.1)
 
 export const ELEMENTS = {
   physical: { id: 'physical', name: '物理', short: '物', color: '#4A4A52', bg: '#EBEBF0' },
@@ -107,7 +107,30 @@ export const TRAITS = {
     badgeIcon: 'otherworld',
     accent: '#FFCD28',
   },
+  finance: {
+    id: 'finance',
+    name: '金融一',
+    short: '金融',
+    category: '特殊強化 v1.1',
+    startHp: 100,
+    exclusiveCards: [],
+    summary: '開局分帳（生活現金 $20 + 專用投資金 $20）與自訂休閒／工作標記，透過五大金融工具滾動被動收入，以雙時刻攻防增幅與【財富自由 FIRE】穿防穿盾收割！',
+    badgeIcon: 'finance',
+    accent: '#FFCD28',
+  },
 };
+
+export const FINANCE_CDS = [
+  { id: 'cd_1', name: '1 輪定存', term: 1, returnRate: 1.12, netRate: 0.12 },
+  { id: 'cd_2', name: '2 輪定存', term: 2, returnRate: 1.38, netRate: 0.38 },
+  { id: 'cd_3', name: '3 輪定存', term: 3, returnRate: 1.72, netRate: 0.72 },
+];
+
+export const FINANCE_BONDS = [
+  { id: 'bond_ig', name: '投資級債券', term: 2, couponRate: 0.22, defaultRate: 0.03, maxPerRound: 30 },
+  { id: 'bond_hy', name: '高收益債券', term: 2, couponRate: 0.38, defaultRate: 0.1, maxPerRound: 30 },
+  { id: 'bond_junk', name: '垃圾債券', term: 3, couponRate: 0.55, defaultRate: 0.15, maxPerRound: 30 },
+];
 
 export const CARDS = {
   // === 11 Base Cards (max 15 per deck) ===
@@ -785,6 +808,19 @@ export const PRESET_DECKS = {
     purify: 0,
     pollution_spread: 6,
     end_is_near: 0,
+  },
+  finance: {
+    basic_slash: 15,
+    fire_enchant: 10,
+    water_enchant: 4,
+    lightning_enchant: 2,
+    guard: 8,
+    dodge: 7,
+    element_shield: 6,
+    heal: 5,
+    armor_break: 1,
+    shackle: 1,
+    purify: 1,
   },
 };
 

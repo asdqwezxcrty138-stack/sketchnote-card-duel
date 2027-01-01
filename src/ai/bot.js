@@ -1,6 +1,71 @@
 import { CARDS, MANSION_BY_ID, PALACES, SHIELD_ELEMENTS } from '../data/cards.js';
 import { getShieldMaxChoices } from '../engine/state.js';
-import { buyDreamShopCard, triggerDemonGateAction } from '../engine/game.js';
+import { getFinanceTotalLoanPrincipal } from '../engine/finance.js';
+import {
+  buyDreamShopCard,
+  commitFinanceStep,
+  performFinanceOp,
+  triggerDemonGateAction,
+} from '../engine/game.js';
+
+export function aiRunFinancePhase(match, pid) {
+  const p = match.players[pid];
+  if (!p || p.trait !== 'finance' || !p.finance?.pendingPhase) return false;
+  const f = p.finance;
+  const rng = match.rng || Math.random;
+
+  if (f.pendingPhase === 'pre_r1') {
+    if (f.investCash >= 20) {
+      if (rng() < 0.55) {
+        performFinanceOp(match, pid, { kind: 'buy_cd', term: 2, amount: 20 });
+      } else {
+        performFinanceOp(match, pid, { kind: 'buy_bond', tierId: 'bond_ig', amount: 20 });
+      }
+    }
+    commitFinanceStep(match, pid, 0);
+    return true;
+  }
+
+  if (f.pendingPhase === 'round_end') {
+    // 1. Repay loans if affordable and keeps >= $20 for FC
+    const loanD = getFinanceTotalLoanPrincipal(p);
+    if (loanD > 0 && f.cash >= 20 + loanD) {
+      performFinanceOp(match, pid, { kind: 'repay_loan', amount: loanD });
+    }
+    // 2. Invest any leftover dedicated investCash
+    if (f.investCash >= 1) {
+      if (!f.bankrupt && f.investCash <= 30) {
+        performFinanceOp(match, pid, { kind: 'buy_bond', tierId: 'bond_ig', amount: f.investCash });
+      } else {
+        performFinanceOp(match, pid, { kind: 'buy_cd', term: 2, amount: f.investCash });
+      }
+    }
+    // 3. If cash < $20 and owns shares, sell enough shares to cover FC = $20!
+    if (f.cash < 20 && f.shares > 0) {
+      const need = Math.min(f.shares, Math.ceil((20 - f.cash) / f.stockPrice));
+      if (need > 0) performFinanceOp(match, pid, { kind: 'sell_stock', shares: need });
+    }
+    // 4. Reinvest surplus cash when building passive income toward FIRE
+    if (f.cash >= 48 && !f.fireActive && f.passiveIncomeRound < 8) {
+      const invAmt = Math.min(20, Math.floor(f.cash - 28));
+      if (invAmt >= 10) {
+        if (!f.bankrupt && rng() < 0.5) {
+          performFinanceOp(match, pid, { kind: 'buy_bond', tierId: 'bond_ig', amount: invAmt });
+        } else {
+          performFinanceOp(match, pid, { kind: 'buy_cd', term: 2, amount: invAmt });
+        }
+      }
+    }
+    // 5. Choose optimal consumption Ct (cover $20 FC, scale up when wealthy)
+    let ct = Math.min(f.cash, 20);
+    if (f.cash >= 80) ct = 60;
+    else if (f.cash >= 55) ct = 40;
+    else if (f.cash >= 36) ct = 28;
+    commitFinanceStep(match, pid, ct);
+    return true;
+  }
+  return false;
+}
 
 export function aiChooseOtherworldDomain(match, pid) {
   const pending = match.pendingOtherworldChoice;
@@ -153,6 +218,18 @@ export function aiBuildPlacement(match, pid) {
       const myPain = p.otherworld?.pain || 1;
       const oppPain = enemy.otherworld?.pain || 1;
       score += oppPain >= myPain * 1.4 ? 2.5 : -2.5;
+    }
+
+    // 金融一 priorities: Leisure attacks for bonus + side hustle, Work defense/utility for DR + $10 wage
+    if (p.trait === 'finance') {
+      const needWage = (p.finance.cash + p.finance.savings) < 25;
+      if (card.finTag === 'leisure') {
+        if (id === 'basic_slash') score += p.finance.fireActive ? 7.5 : p.finance.utility >= 8 ? 5.0 : 3.2;
+        else score += 0.6;
+      } else if (card.finTag === 'work') {
+        if (needWage) score += 2.6;
+        if (['guard', 'dodge', 'element_shield', 'heal'].includes(id)) score += 2.8;
+      }
     }
 
     // 夢貘一 priorities

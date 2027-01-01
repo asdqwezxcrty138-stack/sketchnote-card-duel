@@ -32,7 +32,7 @@ export function genUid(prefix = 'c') {
   return `${prefix}_${nextUid++}`;
 }
 
-export function buildDeckFromCounts(traitId, counts, rng = Math.random) {
+export function buildDeckFromCounts(traitId, counts, rng = Math.random, extraOpts = {}) {
   const source = counts || PRESET_DECKS[traitId] || PRESET_DECKS.none;
   const deck = [];
   for (const [cardId, count] of Object.entries(source)) {
@@ -48,6 +48,7 @@ export function buildDeckFromCounts(traitId, counts, rng = Math.random) {
         dreamWalk: false, // 夢貘一 【力大無窮】: 【夢遊】
         polluted: false, // 異界一: 【汙染】 (binary true/false)
         owColor: null, // 異界一: 'mirror' | 'define' | 'chaos' | null
+        finTag: null, // 金融一: 'leisure' | 'work' | null
       });
     }
   }
@@ -86,13 +87,24 @@ export function buildDeckFromCounts(traitId, counts, rng = Math.random) {
     for (let i = 0; i < deck.length; i++) {
       deck[i].owColor = colorPool[i];
     }
+  } else if (traitId === 'finance') {
+    // Mutually exclusive n 【休閒】 & (60 - n) 【工作】, n in [20, 40]
+    const n = Math.max(20, Math.min(40, Math.floor(Number(extraOpts.leisureCount ?? 28))));
+    const tagPool = [];
+    for (let i = 0; i < deck.length; i++) {
+      tagPool.push(i < n ? 'leisure' : 'work');
+    }
+    shuffleInPlace(tagPool, rng);
+    for (let i = 0; i < deck.length; i++) {
+      deck[i].finTag = tagPool[i];
+    }
   }
 
   shuffleInPlace(deck, rng);
   return deck;
 }
 
-export function createPlayerState(id, name, traitId, deckCounts = null, isAI = false, rng = Math.random) {
+export function createPlayerState(id, name, traitId, deckCounts = null, isAI = false, rng = Math.random, extraOpts = {}) {
   const trait = TRAITS[traitId] || TRAITS.none;
   const startHp = trait.startHp;
   const rawCounts = deckCounts || PRESET_DECKS[trait.id] || PRESET_DECKS.none;
@@ -101,7 +113,8 @@ export function createPlayerState(id, name, traitId, deckCounts = null, isAI = f
     const n = Math.max(0, Math.floor(Number(cnt) || 0));
     if (n > 0 && CARDS[cardId]) deckList[cardId] = n;
   }
-  const deck = buildDeckFromCounts(trait.id, deckList, rng);
+  const leisureCount = Math.max(20, Math.min(40, Math.floor(Number(extraOpts.leisureCount ?? 28))));
+  const deck = buildDeckFromCounts(trait.id, deckList, rng, { leisureCount });
 
   const player = {
     id,
@@ -213,6 +226,30 @@ export function createPlayerState(id, name, traitId, deckCounts = null, isAI = f
       // Held BY either player:
       resentment: 0, // 【怨念】
       pain: 0, // 【苦痛】
+    },
+    // 金融一 v1.1 (v2.6 定案) state
+    finance: {
+      leisureCount, // n in [20, 40]
+      cash: 20, // 生活現金 ($20 start)
+      investCash: 20, // 專用投資金 ($20 start; CD/Bond/Stock ONLY)
+      savings: 0, // 活存餘額 (隔輪計息 +10%)
+      cds: [], // [{ id, name, term, remainingRounds, principal, returnRate, netRate }]
+      bonds: [], // [{ id, tierId, name, term, remainingRounds, principal, couponRate, defaultRate }]
+      stockPrice: 10.0, // Independent market ($10.0 start, floor $2.0, 1 decimal)
+      shares: 0, // Integer shares held
+      loans: [], // [{ id, remainingRounds, principal }] (term 2, 15%/round, max total $60)
+      bankrupt: false, // 信用破產 (permanent: no new loans, no new bonds)
+      utility: 0, // U_t active for THIS round (0 on Round 1)
+      fireActive: false, // 【財富自由】 active for THIS round
+      workPlayedRound: 0, // Nt valid resolved Work cards this round
+      leisurePlayedRound: 0, // Lt valid resolved Leisure cards this round
+      sideHustleRound: 0, // $0..$6 ($2/hit, max 3 hits)
+      passiveIncomeRound: 0, // Step B passive income accumulated this round
+      loanDefaultedRound: false, // Step C loan default flag this round
+      bondBoughtRound: {}, // { [tierId]: amount } cap $30 per tier per round
+      pendingPhase: null, // 'pre_r1' | 'round_end' | null
+      stepAutoSettled: false, // Whether Steps A/B/C already ran for current round_end
+      lastRoundLogs: [],
     },
   };
 
@@ -391,7 +428,8 @@ export function createMatchState(config = {}) {
     config.p1Trait || 'none',
     config.p1Deck || null,
     Boolean(config.p1IsAI),
-    rng
+    rng,
+    { leisureCount: config.p1FinanceN ?? 28 }
   );
   const p2 = createPlayerState(
     'p2',
@@ -399,7 +437,8 @@ export function createMatchState(config = {}) {
     config.p2Trait || 'none',
     config.p2Deck || null,
     config.mode === 'ai' ? true : Boolean(config.p2IsAI),
-    rng
+    rng,
+    { leisureCount: config.p2FinanceN ?? 28 }
   );
 
   return {

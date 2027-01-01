@@ -55,6 +55,7 @@ export function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     chronos: player.chronos,
     virtueSin: player.virtueSin,
     otherworld: player.otherworld || null,
+    finance: player.finance || null,
     dream: player.dream
       ? {
           stage: player.dream.stage,

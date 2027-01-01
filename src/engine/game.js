@@ -1,6 +1,11 @@
 import { CARDS, DREAM_SHOP_ITEMS, MOON_PHASES } from '../data/cards.js';
 import { cleanNum, drawCards, fmtNum, genUid, rollMoonRound, shuffleInPlace } from './state.js';
 import {
+  applyFinanceOperation,
+  runFinanceAutoStepsABC,
+  settleFinanceRoundCommit,
+} from './finance.js';
+import {
   activateOtherworldDomain,
   getOtherworldDomainCandidates,
   openDemonGate,
@@ -10,6 +15,26 @@ import {
 
 export function startNewRound(match) {
   if (match.phase === 'finished') return;
+
+  // 金融一 v1.1: Pre-R1 Initial Investing Phase BEFORE Round 1 card draw!
+  if (match.round === 0 && !match.financePreR1Done) {
+    const finPids = ['p1', 'p2'].filter((pid) => match.players[pid].trait === 'finance');
+    if (finPids.length > 0) {
+      match.financePreR1Done = true;
+      match.roundStartLogs = [
+        {
+          kind: 'finance',
+          text: '開局前初始理財（Pre-R1）：《金融一》玩家可先配置開局專用投資金 $20（定存／債券／股票或貸款），完成後再抽第 1 輪手牌。',
+        },
+      ];
+      for (const pid of finPids) {
+        match.players[pid].finance.pendingPhase = 'pre_r1';
+      }
+      match.phase = 'finance_pre_r1';
+      return;
+    }
+  }
+
   match.round += 1;
   match.currentSlotIndex = 0;
   match.slotReports = [];
@@ -30,6 +55,16 @@ export function startNewRound(match) {
     p.dream.shopHand = [];
     p.dream.shopBoughtCounts = {};
     p.dream.hideSlot = null;
+    if (p.finance) {
+      p.finance.workPlayedRound = 0;
+      p.finance.leisurePlayedRound = 0;
+      p.finance.sideHustleRound = 0;
+      p.finance.passiveIncomeRound = 0;
+      p.finance.loanDefaultedRound = false;
+      p.finance.bondBoughtRound = {};
+      p.finance.pendingPhase = null;
+      p.finance.stepAutoSettled = false;
+    }
     if (p.virtueSin.boneDragonLockRound && p.virtueSin.boneDragonLockRound < match.round) {
       p.virtueSin.boneDragonLockRound = null;
     }
@@ -417,6 +452,50 @@ export function finalizeRound(match) {
     reports: match.slotReports.slice(),
   });
 
+  // 金融一 v1.1: Run Steps A/B/C and enter Step D (finance_round_end) if any player is Finance & alive!
+  const finPids = ['p1', 'p2'].filter((pid) => match.players[pid].trait === 'finance');
+  if (finPids.length > 0) {
+    for (const pid of finPids) {
+      runFinanceAutoStepsABC(match, pid, lastReportLogs);
+    }
+    // Check if Step C loan default killed anyone!
+    const p1 = match.players.p1;
+    const p2 = match.players.p2;
+    const p1Dead = p1.maxHp <= 0 || (p1.hp <= 0 && p1.chronos.soulBar <= 0);
+    const p2Dead = p2.maxHp <= 0 || (p2.hp <= 0 && p2.chronos.soulBar <= 0);
+    if (p1Dead && p2Dead) {
+      match.phase = 'finished';
+      match.winner = 'draw';
+      match.winReason = '雙方於輪末貸款清算同時陣亡，判定平手！';
+      lastReportLogs.push({ kind: 'system', text: match.winReason });
+      return;
+    }
+    if (p1Dead) {
+      match.phase = 'finished';
+      match.winner = 'p2';
+      match.winReason = `${p1.name} 貸款違約生命值歸零，${p2.name} 獲得勝利！`;
+      lastReportLogs.push({ kind: 'system', text: match.winReason });
+      return;
+    }
+    if (p2Dead) {
+      match.phase = 'finished';
+      match.winner = 'p1';
+      match.winReason = `${p2.name} 貸款違約生命值歸零，${p1.name} 獲得勝利！`;
+      lastReportLogs.push({ kind: 'system', text: match.winReason });
+      return;
+    }
+    for (const pid of finPids) {
+      match.players[pid].finance.pendingPhase = 'round_end';
+    }
+    match.phase = 'finance_round_end';
+    return;
+  }
+
+  finishRoundOrTiebreaker(match);
+}
+
+function finishRoundOrTiebreaker(match) {
+  if (match.phase === 'finished') return;
   // Round 60 Tiebreaker
   if (match.round >= match.maxRounds) {
     const p1 = match.players.p1;
@@ -438,6 +517,31 @@ export function finalizeRound(match) {
   }
 
   match.phase = 'round_end';
+}
+
+export function performFinanceOp(match, pid, op) {
+  return applyFinanceOperation(match, pid, op);
+}
+
+export function commitFinanceStep(match, pid, consumptionAmount = 20) {
+  const logs =
+    match.slotReports.length > 0
+      ? match.slotReports[match.slotReports.length - 1].logs
+      : match.roundStartLogs || (match.roundStartLogs = []);
+  const res = settleFinanceRoundCommit(match, pid, consumptionAmount, logs);
+  if (!res.ok) return res;
+
+  if (match.phase === 'finished') return res;
+
+  const anyPending = ['p1', 'p2'].some((id) => match.players[id].finance?.pendingPhase !== null);
+  if (!anyPending) {
+    if (match.phase === 'finance_pre_r1') {
+      startNewRound(match);
+    } else if (match.phase === 'finance_round_end') {
+      finishRoundOrTiebreaker(match);
+    }
+  }
+  return res;
 }
 
 export function triggerDemonGateAction(match, pid) {

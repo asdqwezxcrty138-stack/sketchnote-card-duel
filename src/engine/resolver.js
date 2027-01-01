@@ -23,9 +23,16 @@ import {
   syncMaxHp,
 } from './state.js';
 
+import {
+  getFinanceFireTrueDmg,
+  getFinanceLeisureAtkBonus,
+  getFinanceWorkDR,
+} from './finance.js';
+
 // Per-slot damage tracker for 異界空間 single-sided pain transfer & mutual damage detection
 let activeSlotDmgTracker = null;
 let activeMatchRef = null;
+let activeSlotFinWorkDr = null; // { p1: number, p2: number } for 金融一 【工作時刻】 DR
 
 export function hasActiveMansion(player, mansionId) {
   if (player.trait !== 'constellation') return false;
@@ -77,6 +84,10 @@ export function getPassiveDefensePercentMult(target, element, isIndependent = fa
   // 異界一 v1.1 【汙染．鏡影】 乘法減傷 0.97^n（上限 30%，最低倍率 0.70）
   if (target.trait === 'otherworld' && target.otherworld?.mirror > 0) {
     mult *= Math.max(0.7, Math.pow(0.97, target.otherworld.mirror));
+  }
+  // 金融一 v1.1 【工作時刻】 減傷 1.6% × U（上限 45%）
+  if (activeSlotFinWorkDr && activeSlotFinWorkDr[target.id] > 0) {
+    mult *= 1 - activeSlotFinWorkDr[target.id];
   }
   return mult;
 }
@@ -970,11 +981,13 @@ function enforcePainFloor(player, logs) {
 export function resolveSlot(match, slotIdx) {
   activeSlotDmgTracker = { p1: false, p2: false };
   activeMatchRef = match;
+  activeSlotFinWorkDr = { p1: 0, p2: 0 };
   try {
     return resolveSlotInner(match, slotIdx);
   } finally {
     activeSlotDmgTracker = null;
     activeMatchRef = null;
+    activeSlotFinWorkDr = null;
   }
 }
 
@@ -1249,6 +1262,15 @@ function resolveSlotInner(match, slotIdx) {
         kind: 'dream',
         text: `${p.name} 處於【迷離】狀態（45% 觸發），一般手牌《${CARDS[c.cardId].name}》無效化！`,
       });
+    }
+  }
+
+  // 1b-3. 金融一 v1.1 【工作時刻】 DR lock (only if card is NOT nullified & tagged 'work')
+  for (const pid of ['p1', 'p2']) {
+    const c = ctx[pid];
+    const p = c.player;
+    if (!c.nullified && p.trait === 'finance' && c.card.finTag === 'work' && p.finance.utility > 0) {
+      activeSlotFinWorkDr[pid] = getFinanceWorkDR(p);
     }
   }
 
@@ -1891,8 +1913,16 @@ function resolveSlotInner(match, slotIdx) {
       });
     }
 
+    const isFinLeisureAtk = p.trait === 'finance' && c.card.finTag === 'leisure' && atk.isHandCard;
+    const isFinFireLeisure = isFinLeisureAtk && p.finance.fireActive;
+
     const evalPreDefDmg = (lightningDodgeBonus = 0) => {
-      let dmg = cleanNum(atk.rawBase + lightningDodgeBonus);
+      // 金融一 v1.1 【休閒時刻】 攻傷增幅 +4.5% × U（上限 +170%）；雷附魔抓閃避 +2 不吃此倍率！
+      let baseWithLeisure = atk.rawBase;
+      if (isFinLeisureAtk && p.finance.utility > 0) {
+        baseWithLeisure = cleanNum(baseWithLeisure * (1 + getFinanceLeisureAtkBonus(p)));
+      }
+      let dmg = cleanNum(baseWithLeisure + lightningDodgeBonus);
       // 夢貘一 【睡意朦朧】 (awake): own attack dmg -1 (min 0)
       if (hadControl[pid].drowsy) {
         dmg = Math.max(0, cleanNum(dmg - 1));
@@ -1936,6 +1966,7 @@ function resolveSlotInner(match, slotIdx) {
     let blockedReason = '';
     let blockedByKind = '';
     let guardPierceRatio = 0; // 白虎．婁 10% pierce against Guard
+    let fireShieldPierceRatio = 0; // 金融一 FIRE 40% pierce against matching Element Shield (no reflect!)
 
     if (!atk.ignoreAllActiveDefenses) {
       // 1) 《無敵》
@@ -2000,6 +2031,13 @@ function resolveSlotInner(match, slotIdx) {
           rng() < 0.2
         ) {
           logs.push({ kind: 'constellation', text: `${p.name}【東宮．青龍】20% 木傷破盾觸發！穿透木屬性盾` });
+        } else if (isFinFireLeisure) {
+          // 金融一 v1.1 FIRE 【休閒】攻擊撞上對應《屬性盾》：造成 40% 穿透傷害且完全不觸發反彈傷害！
+          fireShieldPierceRatio = 0.4;
+          logs.push({
+            kind: 'finance',
+            text: `${p.name}【財富自由 FIRE】穿透 ${def.name} 的${ELEMENTS[atk.element].name}盾 40% 傷害且免除反傷！`,
+          });
         } else {
           blocked = true;
           blockedByKind = 'element_shield';
@@ -2181,7 +2219,17 @@ function resolveSlotInner(match, slotIdx) {
           text: `${def.name}【汙染．無盡】《屬性盾》未擋減傷 -${Math.round(endlessDr * 100)}% 生效！`,
         });
       }
+      // 金融一 v1.1 FIRE 【休閒】攻擊：穿透敵方 40% 常駐被動減傷（有效減傷率 = 原減傷率 × 0.6）
+      if (isFinFireLeisure && defMult < 1) {
+        const origDr = 1 - defMult;
+        defMult = cleanNum(1 - origDr * 0.6);
+      }
       finalDmg = cleanNum(finalDmg * defMult);
+
+      // 金融一 v1.1 FIRE 40% 穿盾倍率（免反傷）
+      if (fireShieldPierceRatio > 0) {
+        finalDmg = cleanNum(finalDmg * fireShieldPierceRatio);
+      }
 
       // 善惡一 【血池】 flat + floor(bloodPool / 10) AFTER % multipliers
       if (
@@ -2214,6 +2262,35 @@ function resolveSlotInner(match, slotIdx) {
       kind: 'damage',
       text: `${p.name}《${CARDS[c.cardId].name}》對 ${def.name} 造成 ${fmtNum(dealt)} 點${ELEMENTS[atk.element].name}傷害！`,
     });
+
+    // 金融一 v1.1 FIRE 固定無屬性真傷 min(10, 0.18 × U)（僅未遭防禦/閃避/無敵歸零且非躲藏歸 0 時觸發）
+    let finTrueDealt = 0;
+    if (isFinFireLeisure && !hideZeroed) {
+      const trueAmt = getFinanceFireTrueDmg(p);
+      if (trueAmt > 0) {
+        finTrueDealt = applyHpDamage(def, p, trueAmt, { round: match.round, logs });
+        ec.directDmgTaken = cleanNum(ec.directDmgTaken + finTrueDealt);
+        ec.totalDmgTaken = cleanNum(ec.totalDmgTaken + finTrueDealt);
+        c.dealtAttackDmg = cleanNum(c.dealtAttackDmg + finTrueDealt);
+        if (finTrueDealt > 0) {
+          ec.directEnemyCardDmgTaken = cleanNum(ec.directEnemyCardDmgTaken + finTrueDealt);
+        }
+        logs.push({
+          kind: 'finance',
+          text: `${p.name}【財富自由 FIRE】附加 ${fmtNum(finTrueDealt)} 點無屬性固定真實傷害！`,
+        });
+      }
+    }
+
+    // 金融一 v1.1 【休閒】副業變現：主動攻擊造成實傷 >0 時即時 +$2 生活現金（每輪上限 $6）
+    if (isFinLeisureAtk && cleanNum(dealt + finTrueDealt) > 0 && p.finance.sideHustleRound < 6) {
+      p.finance.sideHustleRound = cleanNum(p.finance.sideHustleRound + 2);
+      p.finance.cash = cleanNum(p.finance.cash + 2);
+      logs.push({
+        kind: 'finance',
+        text: `${p.name}【休閒】命中觸發副業變現 +$2 生活現金（本輪副業 $${fmtNum(p.finance.sideHustleRound)} / $6）`,
+      });
+    }
 
     // 異界一 《終焉將至》: Final actual HP damage >= 5 -> +1 【怨念】 (or +1 【苦痛】 inside 【異界空間】)
     if (atk.source === 'end_is_near' && dealt >= 5) {
@@ -3539,6 +3616,16 @@ function resolveSlotInner(match, slotIdx) {
       report.hpAfter = { p1: p1.hp, p2: p2.hp };
       return report;
     }
+  }
+
+  // 10e. 金融一 v1.1 Count valid resolved 【工作】 (Nt) & 【休閒】 (Lt) cards (nullified / judgement-cancelled cards do NOT count!)
+  for (const pid of ['p1', 'p2']) {
+    const c = ctx[pid];
+    const p = c.player;
+    if (p.trait !== 'finance') continue;
+    if (c.nullified || c.attackCancelledByJudgement || c.healCancelledByJudgement) continue;
+    if (c.card.finTag === 'work') p.finance.workPlayedRound += 1;
+    else if (c.card.finTag === 'leisure') p.finance.leisurePlayedRound += 1;
   }
 
   // Final death/revive check after end-of-slot passive damage!

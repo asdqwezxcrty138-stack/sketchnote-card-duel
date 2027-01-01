@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { createMatchState, genUid, setDreamWalkOnAllAttackCards, syncMaxHp } from '../src/engine/state.js';
 import { activateOtherworldDomain, openDemonGate, resolveSlot } from '../src/engine/resolver.js';
+import { computeFinanceUtilityPreview, runFinanceAutoStepsABC } from '../src/engine/finance.js';
 import {
   buyDreamShopCard,
   chooseOtherworldDomain,
+  commitFinanceStep,
   finalizeRound,
+  performFinanceOp,
   startNewRound,
   submitPlacement,
   resolveAllRemainingSlots,
@@ -1002,6 +1005,134 @@ test('Otherworld v1.1 Condition 2 Desperate Lock + Tie-breaker Choice', () => {
   assert.equal(chooseOtherworldDomain(m, 'p1', 'folklore'), true);
   assert.equal(m.otherworldDomain.type, 'folklore');
   assert.equal(m.phase, 'placement');
+});
+
+console.log('=== 9. 金融一 v1.1 (v2.6 定案) ===');
+
+test('Finance v1.1 Table 4.1 + Ex1: Pre-R1 $20 2R CD, 3 Work + 2 Leisure hits (+$4 side hustle), C=$30 -> U=12.36, +0.80 QoL, $24 savings', () => {
+  const m = createMatchState({ p1Trait: 'finance', p2Trait: 'none', p1FinanceN: 28 });
+  const lCnt = m.players.p1.deck.filter((c) => c.finTag === 'leisure').length;
+  const wCnt = m.players.p1.deck.filter((c) => c.finTag === 'work').length;
+  assert.equal(lCnt, 28);
+  assert.equal(wCnt, 32);
+
+  // Start match -> Pre-R1 phase
+  startNewRound(m);
+  assert.equal(m.phase, 'finance_pre_r1');
+  assert.equal(performFinanceOp(m, 'p1', { kind: 'buy_cd', term: 2, amount: 20 }).ok, true);
+  assert.equal(m.players.p1.finance.investCash, 0);
+  assert.equal(m.players.p1.finance.cash, 20);
+  assert.equal(commitFinanceStep(m, 'p1', 0).ok, true);
+  assert.equal(m.round, 1);
+  assert.equal(m.phase, 'placement');
+
+  // Place 3 Work cards + 2 Leisure basic_slash (both hit opponent)
+  m.players.p1.hp = 95;
+  const w1 = makeOrder('guard'); w1.card.finTag = 'work';
+  const w2 = makeOrder('guard'); w2.card.finTag = 'work';
+  const w3 = makeOrder('guard'); w3.card.finTag = 'work';
+  const l1 = makeOrder('basic_slash'); l1.card.finTag = 'leisure';
+  const l2 = makeOrder('basic_slash'); l2.card.finTag = 'leisure';
+  m.placements.p1 = [w1, w2, w3, l1, l2];
+  m.placements.p2 = [makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('heal'), makeOrder('heal')];
+  m.phase = 'resolving';
+  resolveAllRemainingSlots(m);
+  assert.equal(m.phase, 'finance_round_end');
+  // $20 start + $4 side hustle + $30 wage = $54 living cash!
+  assert.equal(m.players.p1.finance.cash, 54);
+  assert.equal(m.players.p1.finance.sideHustleRound, 4);
+  assert.equal(m.players.p1.finance.passiveIncomeRound, 0);
+
+  // Step D: Consume $30 -> $24 auto-rolls into savings, QoL +0.80 HP, U = 12.36
+  commitFinanceStep(m, 'p1', 30);
+  assert.equal(m.players.p1.finance.savings, 24);
+  assert.equal(m.players.p1.finance.cash, 0);
+  assert.equal(m.players.p1.hp, 95.8);
+  assert.equal(Math.round(m.players.p1.finance.utility * 100) / 100, 12.36);
+  assert.equal(m.players.p1.finance.fireActive, false);
+  assert.equal(m.phase, 'round_end');
+});
+
+test('Finance v1.1 Ex2: Round 2 CD matures ($7.6 net) + $24 savings ($2.4 int) = $10.0 passive >= $8, repay $20 loan in Step D -> FIRE active + U=26.85 + QoL +2.0', () => {
+  const m = createMatchState({ p1Trait: 'finance', p2Trait: 'none' });
+  m.round = 2;
+  m.players.p1.hp = 90;
+  const f = m.players.p1.finance;
+  f.cash = 20;
+  f.investCash = 0;
+  f.savings = 24;
+  f.cds = [{ id: 'cd1', name: '2 輪定存', term: 2, remainingRounds: 1, principal: 20, returnRate: 1.38, netRate: 0.38 }];
+  f.loans = [{ id: 'ln1', remainingRounds: 2, principal: 20 }];
+  f.workPlayedRound = 2;
+  f.leisurePlayedRound = 3;
+
+  runFinanceAutoStepsABC(m, 'p1', []);
+  f.pendingPhase = 'round_end';
+  m.phase = 'finance_round_end';
+  // Cash: 20 + 20(wage) + 26.4(sav) + 27.6(CD) - 3(15% loan interest) = 91
+  assert.equal(f.cash, 91);
+  assert.equal(f.passiveIncomeRound, 10); // 2.4 + 7.6 = 10.0!
+
+  // Repay $20 loan in Step D -> D = 0! Then consume $45 -> U = 26.85, FIRE active, QoL +2.0!
+  assert.equal(performFinanceOp(m, 'p1', { kind: 'repay_loan', amount: 20 }).ok, true);
+  commitFinanceStep(m, 'p1', 45);
+  assert.equal(Math.round(f.utility * 100) / 100, 26.85);
+  assert.equal(f.fireActive, true);
+  assert.equal(m.players.p1.hp, 92);
+});
+
+test('Finance v1.1 Ex3: FIRE U=35.0 Leisure 1-Fire Slash vs Fire Shield -> 40% pierce (5.15, 0 reflect) + 6.30 true dmg = 11.45 total + $2 side hustle', () => {
+  const m = createMatchState({ p1Trait: 'finance', p2Trait: 'none' });
+  m.round = 6;
+  m.players.p1.finance.utility = 35.0;
+  m.players.p1.finance.fireActive = true;
+  m.players.p1.finance.cash = 0;
+  m.players.p1.enchant = { element: 'fire', stacks: 1 }; // 5 Fire
+  const atkOrder = makeOrder('basic_slash');
+  atkOrder.card.finTag = 'leisure';
+  m.placements.p1 = [atkOrder, makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  m.placements.p2 = [makeOrder('element_shield', { shieldElement: 'fire' }), makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  resolveSlot(m, 0);
+  // 5 * 2.575 = 12.875 * 40% = 5.15 (0 reflect!) + 6.30 true = 11.45 -> P2 HP = 88.55, P1 HP = 100!
+  assert.equal(m.players.p2.hp, 88.55);
+  assert.equal(m.players.p1.hp, 100);
+  assert.equal(m.players.p1.finance.cash, 2);
+});
+
+test('Finance v1.1 Ex4: Low-consumption default (C=$12, gap=$8 -> -10 HP, -4 MaxHP, U halved) & Loan forced stock liquidation + Credit Bankruptcy', () => {
+  // Part A: Low consumption C=$12 (gap $8)
+  const m1 = createMatchState({ p1Trait: 'finance', p2Trait: 'none' });
+  m1.round = 3;
+  m1.players.p1.hp = 70;
+  m1.players.p1.finance.cash = 12;
+  m1.players.p1.finance.leisurePlayedRound = 2; // U_raw = 4.40 -> halved = 2.20
+  m1.players.p1.finance.pendingPhase = 'round_end';
+  m1.phase = 'finance_round_end';
+  commitFinanceStep(m1, 'p1', 12);
+  assert.equal(m1.players.p1.hp, 60); // 70 - ceil(8*1.2=9.6 => 10) = 60
+  assert.equal(m1.players.p1.maxHp, 96); // 100 - ceil(8*0.5=4) = 96
+  assert.equal(m1.players.p1.finance.utility, 2.2);
+
+  // Part B: Loan default ($50 matured -> $57.5 due; cash $14.7 + sav $10*1.1=$11 + 2 shares@$8.0 + 5% div=$16.8 = $42.5 -> shortfall $15.0 -> -12 HP, -15 MaxHP, Bankrupt!)
+  // rng 0.0 -> delta = -0.20 => stock $10.0 -> $8.0 exact!
+  const m2 = createMatchState({ p1Trait: 'finance', p2Trait: 'none', rng: fixedRng([0.0]) });
+  m2.round = 4;
+  m2.players.p1.hp = 80;
+  const f2 = m2.players.p1.finance;
+  f2.cash = 14.7;
+  f2.savings = 10;
+  f2.shares = 2;
+  f2.stockPrice = 10.0;
+  f2.loans = [{ id: 'l1', remainingRounds: 1, principal: 50 }];
+  f2.workPlayedRound = 0;
+  runFinanceAutoStepsABC(m2, 'p1', []);
+  assert.equal(f2.stockPrice, 8.0);
+  assert.equal(f2.shares, 0);
+  assert.equal(f2.loans.length, 0);
+  assert.equal(f2.bankrupt, true);
+  assert.equal(f2.loanDefaultedRound, true);
+  assert.equal(m2.players.p1.hp, 68); // 80 - ceil(15 * 0.8 = 12) = 68
+  assert.equal(m2.players.p1.maxHp, 85); // 100 - ceil(15 * 1.0 = 15) = 85
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

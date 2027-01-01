@@ -11,7 +11,9 @@ import { createMatchState } from './src/engine/state.js';
 import {
   buyDreamShopCard,
   chooseOtherworldDomain,
+  commitFinanceStep,
   declareNextJudgement,
+  performFinanceOp,
   resolveAllRemainingSlots,
   startNewRound,
   stepResolveNextSlot,
@@ -86,6 +88,7 @@ function buildPublicRoomInfo(room) {
       ? {
           name: s.name,
           trait: s.trait,
+          financeN: s.financeN ?? 28,
           ready: s.ready,
           connected: Boolean(s.ws && s.ws.readyState === 1),
           deckValid: validateDeckCounts(s.trait, s.deck).valid,
@@ -262,6 +265,7 @@ export function createGameServer(opts = {}) {
               token,
               name: String(msg.name || '玩家 A').slice(0, 16),
               trait,
+              financeN: Math.max(20, Math.min(40, Math.floor(Number(msg.financeN ?? 28)))),
               deck,
               ready: false,
               ws,
@@ -320,6 +324,7 @@ export function createGameServer(opts = {}) {
           token,
           name: String(msg.name || '玩家 B').slice(0, 16),
           trait,
+          financeN: Math.max(20, Math.min(40, Math.floor(Number(msg.financeN ?? 28)))),
           deck,
           ready: false,
           ws,
@@ -379,6 +384,9 @@ export function createGameServer(opts = {}) {
           const check = validateDeckCounts(seat.trait, msg.deck);
           if (check.valid) seat.deck = msg.deck;
         }
+        if (msg.financeN !== undefined) {
+          seat.financeN = Math.max(20, Math.min(40, Math.floor(Number(msg.financeN) || 28)));
+        }
         if (typeof msg.ready === 'boolean') {
           seat.ready = msg.ready;
         }
@@ -408,6 +416,8 @@ export function createGameServer(opts = {}) {
           p2Trait: room.seats.p2.trait,
           p1Deck: room.seats.p1.deck,
           p2Deck: room.seats.p2.deck,
+          p1FinanceN: room.seats.p1.financeN ?? 28,
+          p2FinanceN: room.seats.p2.financeN ?? 28,
           p1IsAI: false,
           p2IsAI: false,
         });
@@ -446,6 +456,28 @@ export function createGameServer(opts = {}) {
           return;
         }
         broadcastSfx(room, 'victory');
+        broadcastRoom(room);
+        return;
+      }
+
+      if (type === 'finance_op') {
+        const res = performFinanceOp(match, pid, msg.op);
+        if (!res.ok) {
+          sendJson(ws, { type: 'toast', message: res.error || '理財操作失敗' });
+          return;
+        }
+        broadcastSfx(room, 'cardPlace');
+        broadcastRoom(room, { serverNotice: res.message });
+        return;
+      }
+
+      if (type === 'finance_commit') {
+        const res = commitFinanceStep(match, pid, msg.consumption);
+        if (!res.ok) {
+          sendJson(ws, { type: 'toast', message: res.error || '理財結算失敗' });
+          return;
+        }
+        broadcastSfx(room, match.phase === 'finished' ? 'victory' : 'reveal');
         broadcastRoom(room);
         return;
       }
@@ -542,6 +574,8 @@ export function createGameServer(opts = {}) {
           p2Trait: room.seats.p2.trait,
           p1Deck: room.seats.p1.deck,
           p2Deck: room.seats.p2.deck,
+          p1FinanceN: room.seats.p1.financeN ?? 28,
+          p2FinanceN: room.seats.p2.financeN ?? 28,
           p1IsAI: false,
           p2IsAI: false,
         });

@@ -9,6 +9,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORDER = [
   'src/data/cards.js',
   'src/engine/state.js',
+  'src/engine/finance.js',
   'src/engine/resolver.js',
   'src/engine/game.js',
   'src/ai/bot.js',

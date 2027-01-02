@@ -9,6 +9,7 @@ import {
   activateOtherworldDomain,
   getOtherworldDomainCandidates,
   openDemonGate,
+  resolveMagicRoundEndEffects,
   resolveSlot,
   triggerChaosTimeDesyncIfNeeded,
 } from './resolver.js';
@@ -103,10 +104,50 @@ export function startNewRound(match) {
       }
     }
 
-    // Draw up to 10 open hand cards (preserving any enemy retained 【汙染】 cards!)
-    const needDraw = Math.max(0, 10 - p.hand.length);
+    // Draw up to hand cap (10 normally; 魔術一 is 10 - 【挫敗】, min 6) preserving enemy retained 【汙染】 cards!
+    const handCap = p.trait === 'magic' ? Math.max(6, 10 - (p.magic?.setback || 0)) : 10;
+    const needDraw = Math.max(0, handCap - p.hand.length);
     if (needDraw > 0) {
       drawCards(p, needDraw, match.rng);
+    }
+
+    // 魔術一 Stage A: Reset per-round magic flags & randomly assign up to 2 unsealed 【謎底】 hidden cards!
+    if (p.trait === 'magic') {
+      const mg = p.magic;
+      for (const c of p.hand) c.mystery = false;
+      mg.hasPerformance = true;
+      mg.performingRound = false;
+      mg.exposedSlots = [];
+      mg.exposeResolved = false;
+      mg.caughtMystery = false;
+      mg.choiceResolved = false;
+      mg.chosenOption = null;
+      mg.chosenSlotIdx = null;
+      mg.scheduledSuccessShow = false;
+      mg.physRewindActive = false;
+      mg.elemRewindActive = false;
+      mg.roundPhysDmgTaken = 0;
+      mg.roundElemDmgTaken = 0;
+
+      const eligible = p.hand.filter((c) => !mg.sealedTypes.includes(c.cardId));
+      const pickedPool = [...eligible];
+      shuffleInPlace(pickedPool, match.rng);
+      const numMyst = Math.min(2, pickedPool.length);
+      for (let i = 0; i < numMyst; i++) {
+        pickedPool[i].mystery = true;
+      }
+
+      // Snapshot public open hand counts (non-mystery) for reference & AI deduction
+      const openCounts = {};
+      for (const c of p.hand) {
+        if (!c.mystery) openCounts[c.cardId] = (openCounts[c.cardId] || 0) + 1;
+      }
+      mg.roundOpenHandCounts = openCounts;
+
+      roundLogs.push({
+        kind: 'magic',
+        text: `${p.name} 抽牌完成（手牌 ${p.hand.length} 張，含 ${numMyst} 張不公開【謎底】暗牌，獲得 1 層【魔術表演】）`,
+      });
     }
   }
 
@@ -136,7 +177,7 @@ export function startNewRound(match) {
       if (
         p.trait === 'otherworld' &&
         !p.otherworld.domainUsed &&
-        opp.hand.length === 10 &&
+        opp.hand.length > 0 &&
         opp.hand.every((c) => c.polluted)
       ) {
         const cands = getOtherworldDomainCandidates(p);
@@ -230,6 +271,30 @@ export function validatePlacement(match, pid, slotOrders) {
       if (defenseFruitCount > 1) return { valid: false, error: '每輪至多施放 1 次《防禦．果》' };
     }
   }
+
+  // 魔術一 Stage B & C validation
+  if (p.trait === 'magic') {
+    const wantsPerform = slotOrders.some((o) => o.magicPerform);
+    const mysteryCount = slotOrders.filter((o) => o.card.mystery).length;
+    const disguiseSlots = slotOrders.filter((o) => o.disguiseCardId);
+    if (wantsPerform && mysteryCount === 0) {
+      return { valid: false, error: '欲消耗【魔術表演】開演，排入的 5 張牌中須至少包含 1 張【謎底】牌' };
+    }
+    if (disguiseSlots.length > 1) {
+      return { valid: false, error: '【現場演出】每輪僅 1 層，至多只能對 1 張【謎底】牌進行變形偽裝' };
+    }
+    for (const ds of disguiseSlots) {
+      if (!wantsPerform) {
+        return { valid: false, error: '僅於開演（消耗【魔術表演】）時可使用【現場演出】偽裝' };
+      }
+      if (!ds.card.mystery) {
+        return { valid: false, error: '【現場演出】僅能對帶有【謎底】標記的牌進行偽裝' };
+      }
+      if (!p.deckList?.[ds.disguiseCardId] || !CARDS[ds.disguiseCardId]?.isBase) {
+        return { valid: false, error: '【現場演出】只能偽裝為初始 60 張牌庫中實際攜帶的基礎卡牌種類' };
+      }
+    }
+  }
   return { valid: true };
 }
 
@@ -293,20 +358,169 @@ export function submitPlacement(match, pid, slotOrders) {
   // CRITICAL: Do NOT remove placed cards from p.hand (or p.dream.shopHand) until BOTH players have locked in!
   // Otherwise the opponent can see which cards remain and deduce the 5 hidden slots!
   if (match.placements.p1 && match.placements.p2) {
+    let anyMagicPerforming = false;
     for (const id of ['p1', 'p2']) {
       const p = match.players[id];
       const placedUids = new Set(match.placements[id].map((o) => o.card.uid));
       p.hand = p.hand.filter((c) => !placedUids.has(c.uid));
       p.dream.shopHand = p.dream.shopHand.filter((c) => !placedUids.has(c.uid));
       p.judgement.derivedHand = []; // unused derived judgement cards removed from game
-    }
-    match.phase = 'resolving';
-    match.currentSlotIndex = 0;
 
-    // 夢貘一 【邏輯崩壞】 30% Time Desync triggers AFTER both lock in, BEFORE Slot 1 resolves!
-    triggerChaosTimeDesyncIfNeeded(match);
+      if (p.trait === 'magic') {
+        const wantsPerform =
+          p.magic.hasPerformance &&
+          match.placements[id].some((o) => o.magicPerform) &&
+          match.placements[id].some((o) => o.card.mystery);
+        if (wantsPerform) {
+          anyMagicPerforming = true;
+          p.magic.performingRound = true;
+          p.magic.hasPerformance = false;
+          p.magic.exposeResolved = false;
+          p.magic.choiceResolved = false;
+          if (match.roundStartLogs) {
+            match.roundStartLogs.push({
+              kind: 'magic',
+              text: `${p.name} 消耗【魔術表演】正式開演！5 格附【演藝】公開，對手獲得 2 張《揭露》進行推理推敲！`,
+            });
+          }
+        }
+      }
+    }
+
+    if (anyMagicPerforming) {
+      match.phase = 'magic_expose';
+      match.currentSlotIndex = 0;
+    } else {
+      match.phase = 'resolving';
+      match.currentSlotIndex = 0;
+      // 夢貘一 【邏輯崩壞】 30% Time Desync triggers AFTER both lock in, BEFORE Slot 1 resolves!
+      triggerChaosTimeDesyncIfNeeded(match);
+    }
   }
   return { valid: true };
+}
+
+export function submitMagicExpose(match, exposerPid, targetSlotIndices) {
+  if (!match || match.phase !== 'magic_expose') {
+    return { ok: false, error: '目前不在《揭露》檢定階段' };
+  }
+  const targetPid = exposerPid === 'p1' ? 'p2' : 'p1';
+  const exposer = match.players[exposerPid];
+  const target = match.players[targetPid];
+  if (!target || target.trait !== 'magic' || !target.magic.performingRound || target.magic.exposeResolved) {
+    return { ok: false, error: '目前無須對對手執行《揭露》' };
+  }
+  const uniq = Array.from(new Set((targetSlotIndices || []).map(Number))).filter(
+    (n) => Number.isInteger(n) && n >= 0 && n <= 4
+  );
+  if (uniq.length !== 2) {
+    return { ok: false, error: '必須選擇兩張不同的【演藝】行動格貼上【破綻】' };
+  }
+
+  target.magic.exposedSlots = uniq.sort((a, b) => a - b);
+  target.magic.exposeResolved = true;
+  const targetSlots = match.placements[targetPid];
+  for (const idx of target.magic.exposedSlots) {
+    targetSlots[idx].magicExposed = true;
+  }
+
+  const caughtIndices = target.magic.exposedSlots.filter((idx) => targetSlots[idx]?.card?.mystery);
+  const logs = match.roundStartLogs || (match.roundStartLogs = []);
+
+  if (caughtIndices.length > 0) {
+    target.magic.caughtMystery = true;
+    target.magic.choiceResolved = true;
+    for (const idx of caughtIndices) {
+      targetSlots[idx].magicCaughtNullified = true;
+    }
+    target.magic.setback = Math.min(4, target.magic.setback + 1);
+    logs.push({
+      kind: 'magic',
+      text: `🔍 識破成功！${exposer.name} 的《揭露》（第 ${target.magic.exposedSlots.map((i) => i + 1).join('、')} 格）命中 ${target.name} 第 ${caughtIndices.map((i) => i + 1).join('、')} 格【謎底】！該格完全無效化，${target.name} 獲得 +1【挫敗】（共 ${target.magic.setback} 層，下輪手牌上限 ${10 - target.magic.setback} 張）！`,
+    });
+  } else {
+    target.magic.caughtMystery = false;
+    target.magic.choiceResolved = false;
+    logs.push({
+      kind: 'magic',
+      text: `🎭 識破失敗！${exposer.name} 的 2 張《揭露》（第 ${target.magic.exposedSlots.map((i) => i + 1).join('、')} 格）全部落空！等待 ${target.name} 選擇「選項 1（戲法成真）」或「選項 2（揭開謎底）」…`,
+    });
+  }
+
+  const anyUnexposed = ['p1', 'p2'].some(
+    (id) => match.players[id].trait === 'magic' && match.players[id].magic.performingRound && !match.players[id].magic.exposeResolved
+  );
+  if (!anyUnexposed) {
+    const anyNeedChoice = ['p1', 'p2'].some(
+      (id) => match.players[id].trait === 'magic' && match.players[id].magic.performingRound && !match.players[id].magic.choiceResolved
+    );
+    if (anyNeedChoice) {
+      match.phase = 'magic_choice';
+    } else {
+      match.phase = 'resolving';
+      match.currentSlotIndex = 0;
+      triggerChaosTimeDesyncIfNeeded(match);
+    }
+  }
+  return { ok: true, caught: caughtIndices.length > 0 };
+}
+
+export function submitMagicChoice(match, magicPid, option, preferredSlotIdx = null) {
+  if (!match || match.phase !== 'magic_choice') {
+    return { ok: false, error: '目前不在魔術選項決斷階段' };
+  }
+  const p = match.players[magicPid];
+  if (!p || p.trait !== 'magic' || !p.magic.performingRound || p.magic.caughtMystery || p.magic.choiceResolved) {
+    return { ok: false, error: '目前無須宣告魔術選項' };
+  }
+  const opt = Number(option);
+  if (opt !== 1 && opt !== 2) return { ok: false, error: '無效的選項（須為 1 或 2）' };
+
+  const slots = match.placements[magicPid];
+  let targetIdx = null;
+  if (preferredSlotIdx !== null && slots[preferredSlotIdx]?.card?.mystery) {
+    targetIdx = Number(preferredSlotIdx);
+  } else {
+    targetIdx = slots.findIndex((o) => o.card.mystery && o.disguiseCardId);
+    if (targetIdx === -1) targetIdx = slots.findIndex((o) => o.card.mystery);
+  }
+  if (targetIdx === -1) return { ok: false, error: '找不到對應的【謎底】格' };
+
+  const targetOrder = slots[targetIdx];
+  p.magic.chosenOption = opt;
+  p.magic.chosenSlotIdx = targetIdx;
+  p.magic.choiceResolved = true;
+  p.magic.scheduledSuccessShow = true;
+
+  const logs = match.roundStartLogs || (match.roundStartLogs = []);
+  if (opt === 1) {
+    targetOrder.magicMode = 'disguise';
+    const shownName = CARDS[targetOrder.disguiseCardId || targetOrder.card.cardId]?.name || '';
+    logs.push({
+      kind: 'magic',
+      text: `✨ ${p.name} 宣告「選項 1（戲法成真）」：第 ${targetIdx + 1} 格正式依《${shownName}》結算（不封鎖原卡謎底資格），並預約第 5 格結束後發動《成功演出》！`,
+    });
+  } else {
+    targetOrder.magicMode = 'mystery_skill';
+    const origId = targetOrder.card.cardId;
+    if (!p.magic.sealedTypes.includes(origId)) {
+      p.magic.sealedTypes.push(origId);
+    }
+    logs.push({
+      kind: 'magic',
+      text: `🎩 ${p.name} 宣告「選項 2（揭開謎底）」：第 ${targetIdx + 1} 格撤除偽裝，還原發動《${CARDS[origId].name}．謎底》強化並永久封鎖《${CARDS[origId].name}》謎底資格，同時預約第 5 格結束後發動《成功演出》！`,
+    });
+  }
+
+  const anyNeedChoice = ['p1', 'p2'].some(
+    (id) => match.players[id].trait === 'magic' && match.players[id].magic.performingRound && !match.players[id].magic.choiceResolved
+  );
+  if (!anyNeedChoice) {
+    match.phase = 'resolving';
+    match.currentSlotIndex = 0;
+    triggerChaosTimeDesyncIfNeeded(match);
+  }
+  return { ok: true };
 }
 
 export function stepResolveNextSlot(match) {
@@ -338,6 +552,12 @@ export function finalizeRound(match) {
   if (match.phase === 'finished') return;
   const lastReportLogs =
     match.slotReports.length > 0 ? match.slotReports[match.slotReports.length - 1].logs : match.roundStartLogs || [];
+
+  // 魔術一 v1.0: After Slot 5 while both alive, resolve Rewind Heals + 《成功演出》 (8-dmg pierce & -1 setback) + death check!
+  if (match.players.p1.trait === 'magic' || match.players.p2.trait === 'magic') {
+    resolveMagicRoundEndEffects(match, lastReportLogs);
+    if (match.phase === 'finished') return;
+  }
 
   for (const pid of ['p1', 'p2']) {
     const p = match.players[pid];

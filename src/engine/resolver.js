@@ -34,6 +34,27 @@ let activeSlotDmgTracker = null;
 let activeMatchRef = null;
 let activeSlotFinWorkDr = null; // { p1: number, p2: number } for 金融一 【工作時刻】 DR
 
+const REWIND_ELIGIBLE_ELEMENTS = new Set([
+  'fire',
+  'water',
+  'lightning',
+  'dark',
+  'wood',
+  'wind',
+  'ice',
+  'light',
+  'poison',
+]);
+
+function recordMagicRewindDamage(target, element, dealt) {
+  if (!target || target.trait !== 'magic' || !target.magic || dealt <= 0) return;
+  if (element === 'physical') {
+    target.magic.roundPhysDmgTaken = cleanNum(target.magic.roundPhysDmgTaken + dealt);
+  } else if (REWIND_ELIGIBLE_ELEMENTS.has(element)) {
+    target.magic.roundElemDmgTaken = cleanNum(target.magic.roundElemDmgTaken + dealt);
+  }
+}
+
 export function hasActiveMansion(player, mansionId) {
   if (player.trait !== 'constellation') return false;
   const info = MANSION_BY_ID[mansionId];
@@ -475,6 +496,7 @@ function dealPassiveDamage(attacker, defender, amount, element, opts = {}) {
 
   const dealt = applyHpDamage(defender, attacker, dmg, { round, logs });
   if (dealt > 0) {
+    recordMagicRewindDamage(defender, elem, dealt);
     logs.push({
       kind: 'damage',
       text: `${label} 對 ${defender.name} 造成 ${fmtNum(dealt)} 點${ELEMENTS[elem]?.name || elem}傷害`,
@@ -659,11 +681,16 @@ function resolveRevivesAndDeath(match, logs, killedByMap = {}) {
 
 // Compute effective dodge rate for defender against a given attack
 export function computeEffectiveDodgeRate(defender, attacker, opts = {}) {
+  if (opts.magicPerfectDodge) return 1;
   const { element = 'physical', moonPhase = 'day', eclipseNewMoonStacks = 0 } = opts;
   // Base dodge rate
   let rate = 0.5;
   if (defender.trait === 'moon' && defender.moon.nightfallCount > 0) {
     rate = Math.min(1, 0.5 * Math.pow(1.3, defender.moon.nightfallCount));
+  }
+  // 魔術一 《閃避．謎底》永久被動：基礎閃避率 50% -> 80%（+30% 加算）
+  if (defender.trait === 'magic' && defender.magic?.unlockedDodge) {
+    rate = Math.min(1, rate + 0.3);
   }
   // 星宿一 active dodge mansion (+5% additive)
   if (
@@ -1019,13 +1046,20 @@ function resolveSlotInner(match, slotIdx) {
   for (const pid of ['p1', 'p2']) {
     const p = players[pid];
     const order = orders[pid];
+    const magicMode = order.magicMode || null;
+    const effectiveCardId =
+      magicMode === 'disguise' && order.disguiseCardId ? order.disguiseCardId : order.card.cardId;
     ctx[pid] = {
       pid,
       player: p,
       enemy: players[oppOf[pid]],
       order,
       card: order.card,
-      cardId: order.card.cardId,
+      cardId: effectiveCardId,
+      origCardId: order.card.cardId,
+      magicMode,
+      isMysterySkill: magicMode === 'mystery_skill',
+      magicPerfectDodge: false,
       nullified: false,
       fizzled: false,
       judgementCollision: false,
@@ -1087,6 +1121,7 @@ function resolveSlotInner(match, slotIdx) {
       p.dream.radiations = p.dream.radiations.filter((r) => r.remainingTurns > 0);
       const mult = getPassiveDefensePercentMult(p, 'poison', true);
       const dealt = applyHpDamage(p, opp, cleanNum(rawPoison * mult), { round: match.round, logs });
+      recordMagicRewindDamage(p, 'poison', dealt);
       ctx[pid].totalDmgTaken = cleanNum(ctx[pid].totalDmgTaken + dealt);
       logs.push({
         kind: 'dream',
@@ -1261,6 +1296,19 @@ function resolveSlotInner(match, slotIdx) {
       logs.push({
         kind: 'dream',
         text: `${p.name} 處於【迷離】狀態（45% 觸發），一般手牌《${CARDS[c.cardId].name}》無效化！`,
+      });
+    }
+  }
+
+  // 1b-2b. 魔術一 識破整格無效化（被《揭露》貼中【破綻】的【謎底】格）
+  for (const pid of ['p1', 'p2']) {
+    const c = ctx[pid];
+    const p = c.player;
+    if (!c.nullified && c.order.magicCaughtNullified) {
+      c.nullified = true;
+      logs.push({
+        kind: 'magic',
+        text: `${p.name} 第 ${slotIdx + 1} 格【謎底】遭敵方《揭露》識破，整格完全無效化！`,
       });
     }
   }
@@ -1454,21 +1502,55 @@ function resolveSlotInner(match, slotIdx) {
 
     // Defenses
     if (c.cardId === 'guard') {
-      if (hadControl[pid].armorBreak) {
+      if (p.trait === 'magic' && c.isMysterySkill) {
+        // 《防禦．謎底》：當格不額外提供 100% 物擋，改標記本輪物理損傷回溯！
+        p.magic.physRewindActive = true;
+        logs.push({
+          kind: 'magic',
+          text: `${p.name} 發動《防禦．謎底》！標記本輪物理損傷回溯（第 5 格結束存活時回復整輪實受物傷）`,
+        });
+      } else if (hadControl[pid].armorBreak) {
         logs.push({ kind: 'control', text: `${p.name} 處於【破甲】狀態，《防禦》失效！` });
       } else {
         c.guardActive = true;
       }
     } else if (c.cardId === 'dodge') {
-      if (hadControl[pid].shackle) {
+      if (p.trait === 'magic' && c.isMysterySkill) {
+        p.magic.unlockedDodge = true;
+        if (hadControl[pid].shackle) {
+          logs.push({
+            kind: 'magic',
+            text: `${p.name} 解鎖《閃避．謎底》永久 80% 閃避，惟本格受【禁錮】影響閃避失效！`,
+          });
+        } else {
+          c.dodgeActive = true;
+          c.magicPerfectDodge = true;
+          logs.push({
+            kind: 'magic',
+            text: `${p.name} 發動《閃避．謎底》！本格 100% 閃避並永久提升基礎《閃避》機率至 80%！`,
+          });
+        }
+      } else if (hadControl[pid].shackle) {
         logs.push({ kind: 'control', text: `${p.name} 處於【禁錮】狀態，《閃避》失效！` });
       } else {
         c.dodgeActive = true;
       }
     } else if (c.cardId === 'element_shield') {
-      const elems = getOrderShieldElements(c.order);
-      c.shieldElements = elems.length > 0 ? elems : ['fire'];
-      c.shieldElement = c.shieldElements[0];
+      if (p.trait === 'magic' && c.isMysterySkill) {
+        // 《屬性盾．謎底》：改標記本輪元素損傷回溯（排除審判神罰與無屬性真傷）！
+        p.magic.elemRewindActive = true;
+        logs.push({
+          kind: 'magic',
+          text: `${p.name} 發動《屬性盾．謎底》！標記本輪元素損傷回溯（第 5 格結束存活時回復整輪合法實受元素傷）`,
+        });
+      } else {
+        const elems =
+          c.magicMode === 'disguise' && c.order.disguiseShieldElement
+            ? [c.order.disguiseShieldElement]
+            : getOrderShieldElements(c.order);
+        c.shieldElements = elems.length > 0 ? elems : ['fire'];
+        c.shieldElement = c.shieldElements[0];
+      }
     }
 
     // 時序一 《防禦．果》 attachment (0-action)
@@ -1548,6 +1630,16 @@ function resolveSlotInner(match, slotIdx) {
       if (p.trait === 'constellation' && p.constellation.palace === 'baihu') {
         baseFixed = 4;
       }
+      // 魔術一: 《基礎劍招．謎底》當格 6 基傷並永久 +1（3->4）
+      if (p.trait === 'magic') {
+        if (c.isMysterySkill) {
+          baseFixed = 6;
+          p.magic.unlockedSlash = true;
+          logs.push({ kind: 'magic', text: `${p.name} 發動《基礎劍招．謎底》（當格 6 基傷，永久劍招基礎 +1）！` });
+        } else if (p.magic.unlockedSlash) {
+          baseFixed = 4;
+        }
+      }
 
       if (p.enchant && p.enchant.stacks > 0) {
         elem = p.enchant.element;
@@ -1558,10 +1650,20 @@ function resolveSlotInner(match, slotIdx) {
           waterHeal = st;
           if (p.hp < p.maxHp) c.didActiveHeal = true;
         } else if (elem === 'lightning') {
-          enchantExtra = st;
+          enchantExtra = st + (p.enchant.lightningExtraBonus || 0);
           isLightningEnchant = true;
         }
+        // 魔術一 《水附魔．謎底》混疊流水層數
+        if (p.enchant.waterBonusStacks > 0) {
+          enchantExtra += p.enchant.waterBonusStacks;
+          waterHeal += p.enchant.waterBonusStacks;
+          if (p.hp < p.maxHp) c.didActiveHeal = true;
+        }
         p.enchant = null;
+      } else if (p.trait === 'magic' && p.magic.unlockedFire) {
+        // 魔術一 《火附魔．謎底》永久被動：無其他附魔時自動附加 1 層火焰附魔（轉火 +2）
+        elem = 'fire';
+        enchantExtra = 2;
       }
 
       // 月華一: baseFixed multiplied by phase mult (enchantExtra does NOT multiply!)
@@ -1631,6 +1733,7 @@ function resolveSlotInner(match, slotIdx) {
         element: elem,
         undodgeable: false,
         ignoreDarkShield: false,
+        ignoreLightningShield: p.trait === 'magic' && p.magic.unlockedLightning && elem === 'lightning',
         isHandCard: true,
         source: 'basic_slash',
         waterHeal,
@@ -2024,6 +2127,8 @@ function resolveSlotInner(match, slotIdx) {
       if (!blocked && ec.shieldElements.includes(atk.element)) {
         if (atk.element === 'dark' && atk.ignoreDarkShield) {
           logs.push({ kind: 'moon', text: `${p.name} 暗傷直接穿透 ${def.name} 暗屬性盾（不擋不反傷）！` });
+        } else if (atk.element === 'lightning' && atk.ignoreLightningShield) {
+          logs.push({ kind: 'magic', text: `${p.name}《雷附魔．謎底》永久無視 ${def.name} 雷屬性盾且不觸發反傷！` });
         } else if (
           atk.element === 'wood' &&
           p.trait === 'constellation' &&
@@ -2060,6 +2165,7 @@ function resolveSlotInner(match, slotIdx) {
             element: atk.element,
             moonPhase: c.moonPhaseAtStart,
             eclipseNewMoonStacks: atk.eclipsePhase === 'new' ? atk.eclipseStacks : 0,
+            magicPerfectDodge: ec.magicPerfectDodge,
           });
           if (rng() < dodgeRate) {
             blocked = true;
@@ -2248,6 +2354,7 @@ function resolveSlotInner(match, slotIdx) {
     }
 
     const dealt = applyHpDamage(def, p, finalDmg, { round: match.round, logs });
+    recordMagicRewindDamage(def, atk.element, dealt);
     ec.directDmgTaken = cleanNum(ec.directDmgTaken + dealt);
     ec.totalDmgTaken = cleanNum(ec.totalDmgTaken + dealt);
     c.dealtAttackDmg = cleanNum(c.dealtAttackDmg + dealt);
@@ -2367,6 +2474,7 @@ function resolveSlotInner(match, slotIdx) {
             if (guardPierceRatio > 0) fDmg = cleanNum(fDmg * guardPierceRatio);
             fDmg = cleanNum(fDmg * getPassiveDefensePercentMult(def, 'physical', false));
             const fDealt = applyHpDamage(def, p, fDmg, { round: match.round, logs });
+            recordMagicRewindDamage(def, 'physical', fDealt);
             ec.totalDmgTaken = cleanNum(ec.totalDmgTaken + fDealt);
             logs.push({
               kind: 'constellation',
@@ -2697,19 +2805,47 @@ function resolveSlotInner(match, slotIdx) {
 
     const enemyPurified = !ec.nullified && ec.cardId === 'purify';
 
-    // Enchants
+    // Enchants (supports 魔術一 火/水/雷附魔．謎底!)
     const def = CARDS[c.cardId];
     if (def?.category === 'enchant') {
       const elem = def.enchantElement;
-      if (p.enchant && p.enchant.element === elem) {
-        p.enchant.stacks += 1;
-      } else {
-        p.enchant = { element: elem, stacks: 1 };
+      if (p.trait === 'magic' && c.isMysterySkill) {
+        if (elem === 'fire') p.magic.unlockedFire = true;
+        else if (elem === 'water') p.magic.unlockedWater = true;
+        else if (elem === 'lightning') p.magic.unlockedLightning = true;
       }
-      logs.push({
-        kind: 'buff',
-        text: `${p.name}《${def.name}》附魔層數 → ${ELEMENTS[elem].short} ×${p.enchant.stacks}`,
-      });
+
+      if (
+        elem === 'water' &&
+        p.trait === 'magic' &&
+        p.magic.unlockedWater &&
+        p.enchant &&
+        (p.enchant.element === 'fire' || p.enchant.element === 'lightning')
+      ) {
+        p.enchant.waterBonusStacks = (p.enchant.waterBonusStacks || 0) + 1;
+        logs.push({
+          kind: 'magic',
+          text: `${p.name}《水附魔．謎底》疊水不重置！維持${ELEMENTS[p.enchant.element].short}×${p.enchant.stacks}，額外疊加流水 ×${p.enchant.waterBonusStacks}（+${p.enchant.waterBonusStacks} 傷與回血）`,
+        });
+      } else {
+        if (p.enchant && p.enchant.element === elem) {
+          p.enchant.stacks += 1;
+        } else {
+          p.enchant = { element: elem, stacks: 1, waterBonusStacks: 0, lightningExtraBonus: 0 };
+        }
+        if (elem === 'lightning' && p.trait === 'magic' && c.isMysterySkill) {
+          p.enchant.lightningExtraBonus = (p.enchant.lightningExtraBonus || 0) + 2;
+          logs.push({
+            kind: 'magic',
+            text: `${p.name} 發動《雷附魔．謎底》！下次劍招轉雷額外 +3 雷傷，並永久無視敵方雷屬性盾與反傷！`,
+          });
+        } else {
+          logs.push({
+            kind: c.isMysterySkill ? 'magic' : 'buff',
+            text: `${p.name}《${def.name}${c.isMysterySkill ? '．謎底' : ''}》附魔層數 → ${ELEMENTS[elem].short} ×${p.enchant.stacks}${c.isMysterySkill ? '（永久謎底被動已解鎖！）' : ''}`,
+          });
+        }
+      }
     } else if (c.cardId === 'armor_break') {
       if (enemyPurified) {
         logs.push({ kind: 'control', text: `${opp.name}《淨化》抵抗了《破甲》！` });
@@ -2807,6 +2943,20 @@ function resolveSlotInner(match, slotIdx) {
           }
         }
       }
+    }
+    // 魔術一 四類功能基礎牌（治療／淨化／破甲／禁錮）謎底強化：同步執行原卡效果 ＋ 永久 +10 最大血量上限與即時回 10 血！
+    if (
+      p.trait === 'magic' &&
+      c.isMysterySkill &&
+      (c.cardId === 'heal' || c.cardId === 'purify' || c.cardId === 'armor_break' || c.cardId === 'shackle')
+    ) {
+      p.baseMaxHp = cleanNum(p.baseMaxHp + 10);
+      syncMaxHp(p);
+      const bonusH = applyHeal(p, 10);
+      logs.push({
+        kind: 'magic',
+        text: `${p.name} 發動《${CARDS[c.cardId].name}．謎底》！最大血量上限永久 +10（→ ${fmtNum(p.maxHp)}）並即時回復 ${fmtNum(bonusH)} 血！`,
+      });
     }
   }
 
@@ -2910,6 +3060,7 @@ function resolveSlotInner(match, slotIdx) {
           }
           // Bypasses 1-HP lock and passive DR (represents damage conclusion!)
           actualA = applyHpDamage(opp, p, fruitDmg, { bypassLock: true, round: match.round, logs });
+          recordMagicRewindDamage(opp, elem, actualA);
           if (actualA > 0) {
             opp.chronos.soulBar = cleanNum(opp.chronos.soulBar + actualA);
             opp.chronos.soulLinks.push({ id: soulLinkId, remaining: actualA });
@@ -3633,4 +3784,119 @@ function resolveSlotInner(match, slotIdx) {
 
   report.hpAfter = { p1: p1.hp, p2: p2.hp };
   return report;
+}
+
+// 魔術一 v1.0 Round-End Effects (after Slot 5 while both alive!):
+// 1) 《防禦．謎底》 & 《屬性盾．謎底》整輪損傷回溯回血
+// 2) 《成功演出》 2火 + 2水 + 2毒 + 2雷 絕對穿透傷（受敵第5格屬性盾擋對應系並反10%；解鎖雷附魔謎底後2雷無視雷盾）+ 消1挫敗
+// 3) 清除當輪演出標記與最後死亡判定
+export function resolveMagicRoundEndEffects(match, logs = []) {
+  if (match.phase === 'finished') return;
+  const { p1, p2 } = match.players;
+  const players = { p1, p2 };
+  const oppOf = { p1: 'p2', p2: 'p1' };
+
+  // 1. Rewind heals (only if alive!)
+  for (const pid of ['p1', 'p2']) {
+    const p = players[pid];
+    if (p.trait !== 'magic' || (p.hp <= 0 && p.chronos.soulBar <= 0)) continue;
+    const mg = p.magic;
+    if (mg.physRewindActive && mg.roundPhysDmgTaken > 0) {
+      const h = applyHeal(p, mg.roundPhysDmgTaken);
+      logs.push({
+        kind: 'magic',
+        text: `${p.name}《防禦．謎底》整輪物理損傷回溯！回復本輪實受物傷 +${fmtNum(h)} 血（現 ${fmtNum(p.hp)}/${fmtNum(p.maxHp)}）`,
+      });
+    }
+    if (mg.elemRewindActive && mg.roundElemDmgTaken > 0) {
+      const h = applyHeal(p, mg.roundElemDmgTaken);
+      logs.push({
+        kind: 'magic',
+        text: `${p.name}《屬性盾．謎底》整輪元素損傷回溯！回復本輪合法實受元素傷 +${fmtNum(h)} 血（現 ${fmtNum(p.hp)}/${fmtNum(p.maxHp)}）`,
+      });
+    }
+  }
+
+  // 2. 《成功演出》 (2 Fire + 2 Water + 2 Poison + 2 Lightning = 8 dmg, absolute pierce, undodgeable, penetrates 無敵!)
+  for (const pid of ['p1', 'p2']) {
+    const p = players[pid];
+    const oppPid = oppOf[pid];
+    const opp = players[oppPid];
+    if (p.trait !== 'magic' || !p.magic.scheduledSuccessShow) continue;
+
+    // Inspect opponent's Slot 5 (index 4) active 《屬性盾》
+    const oppSlot5Order = match.placements?.[oppPid]?.[4];
+    let oppShieldElems = [];
+    if (oppSlot5Order && !oppSlot5Order.repayDebt && !oppSlot5Order.magicCaughtNullified) {
+      const effId =
+        oppSlot5Order.magicMode === 'disguise' && oppSlot5Order.disguiseCardId
+          ? oppSlot5Order.disguiseCardId
+          : oppSlot5Order.card?.cardId;
+      const isOppShieldMystery = oppSlot5Order.magicMode === 'mystery_skill';
+      // Also check whether Slot 5 was nullified in slotReports[4]
+      const rep5 = match.slotReports?.[4];
+      const wasNullified =
+        rep5?.logs?.some((l) => l.text.includes(`${opp.name}`) && l.text.includes('無效化')) || false;
+      if (effId === 'element_shield' && !isOppShieldMystery && !wasNullified) {
+        oppShieldElems =
+          oppSlot5Order.magicMode === 'disguise' && oppSlot5Order.disguiseShieldElement
+            ? [oppSlot5Order.disguiseShieldElement]
+            : getOrderShieldElements(oppSlot5Order);
+      }
+    }
+
+    const oppDreamEnh = opp.trait === 'dream' && (opp.dream.stage === 'sleep' || opp.dream.stage === 'deep_sleep');
+    const refRate = oppDreamEnh ? 0.35 : 0.1;
+    const segments = ['fire', 'water', 'poison', 'lightning'];
+    let totalDealt = 0;
+    let totalReflected = 0;
+    const blockedNames = [];
+
+    for (const el of segments) {
+      const shielded =
+        oppShieldElems.includes(el) && !(el === 'lightning' && p.magic.unlockedLightning);
+      if (shielded) {
+        blockedNames.push(ELEMENTS[el].short);
+        const refAmt = cleanNum(2 * refRate);
+        const rd = applyHpDamage(p, opp, refAmt, { round: match.round, logs });
+        totalReflected = cleanNum(totalReflected + rd);
+      } else {
+        const d = applyHpDamage(opp, p, 2, { round: match.round, logs });
+        totalDealt = cleanNum(totalDealt + d);
+      }
+    }
+
+    const hadSetback = p.magic.setback;
+    p.magic.setback = Math.max(0, p.magic.setback - 1);
+    logs.push({
+      kind: 'magic',
+      text: `${p.name} 發動《成功演出》！對 ${opp.name} 造成 ${fmtNum(totalDealt)} 點四系穿透元素傷（火/水/毒/雷${blockedNames.length ? `，第 5 格盾擋 ${blockedNames.join('/')}${totalReflected > 0 ? ` 並反傷 ${fmtNum(totalReflected)}` : ''}` : ''}）${hadSetback > 0 ? `，同時消除 1 層【挫敗】（剩 ${p.magic.setback} 層）` : ''}`,
+    });
+  }
+
+  // 3. Clear per-round magic marks across all zones
+  for (const pid of ['p1', 'p2']) {
+    const p = players[pid];
+    for (const list of [p.hand, p.deck, p.discard]) {
+      for (const c of list) c.mystery = false;
+    }
+    if (p.magic) {
+      p.magic.hasPerformance = false;
+      p.magic.performingRound = false;
+      p.magic.exposedSlots = [];
+      p.magic.exposeResolved = false;
+      p.magic.caughtMystery = false;
+      p.magic.choiceResolved = false;
+      p.magic.chosenOption = null;
+      p.magic.chosenSlotIdx = null;
+      p.magic.scheduledSuccessShow = false;
+      p.magic.physRewindActive = false;
+      p.magic.elemRewindActive = false;
+      p.magic.roundPhysDmgTaken = 0;
+      p.magic.roundElemDmgTaken = 0;
+    }
+  }
+
+  // 4. Final death/revive check after 《成功演出》!
+  resolveRevivesAndDeath(match, logs);
 }

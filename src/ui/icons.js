@@ -187,6 +187,13 @@ export function getIconSvg(name, size = 28) {
       <circle cx="20" cy="20" r="9.5" fill="#FFFDF4" stroke="#1E1E22" stroke-width="1.5" stroke-dasharray="3 2"/>
       <path d="M20 11 V29 M23.5 14.5 C23.5 13 21.8 12.2 20 12.2 C18 12.2 16.6 13.2 16.6 14.8 C16.6 16.5 18 17.2 20 17.8 C22 18.4 23.6 19.2 23.6 21.2 C23.6 23 22 24.2 19.8 24.2 C17.8 24.2 16.4 23.2 16.2 21.6" stroke="#1E1E22" stroke-width="2.1" stroke-linecap="round"/>
     </svg>`,
+    magic: `<svg ${s}>
+      <path d="M12 24 L14.5 10 H25.5 L28 24 Z" fill="#2D2B36" stroke="#1E1E22" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M13 20 H27" stroke="#FFCD28" stroke-width="3.6"/>
+      <ellipse cx="20" cy="25" rx="13.5" ry="3.5" fill="#D6D6DC" stroke="#1E1E22" stroke-width="2"/>
+      <path d="M9 12 L10.5 14.5 L13 15.5 L10.5 16.5 L9 19 L7.5 16.5 L5 15.5 L7.5 14.5 Z" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.1"/>
+      <circle cx="31.5" cy="12" r="2.2" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.3"/>
+    </svg>`,
     cards: `<svg ${s}>
       <rect x="8" y="10" width="15" height="21" rx="2.5" transform="rotate(-8 8 10)" fill="#D6D6DC" stroke="#1E1E22" stroke-width="2"/>
       <rect x="16" y="9" width="15" height="21" rx="2.5" transform="rotate(6 16 9)" fill="#FFCD28" stroke="#1E1E22" stroke-width="2"/>

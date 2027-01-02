@@ -33,6 +33,21 @@ export function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     }
   }
 
+  // 魔術一 STRICT PRIVACY: NEVER leak 【謎底】 hidden card's real cardId to opponent!
+  if (!isSelf && player.trait === 'magic') {
+    visibleHand = visibleHand.map((c) =>
+      c.mystery
+        ? {
+            uid: c.uid,
+            cardId: '__hidden_mystery__',
+            mystery: true,
+            masked: true,
+            polluted: Boolean(c.polluted),
+          }
+        : c
+    );
+  }
+
   const clone = {
     id: player.id,
     name: player.name,
@@ -43,7 +58,7 @@ export function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     baseMaxHp: player.baseMaxHp,
     maxHp: player.maxHp,
     deck: new Array(player.deck.length).fill(null), // STRICTLY hide remaining undrawn deck cards & order
-    hand: visibleHand, // 10-card hand is ALWAYS OPEN/PUBLIC per rules (never leaked by placement)
+    hand: visibleHand, // 10-card hand is ALWAYS OPEN/PUBLIC per rules (except 魔術一 【謎底】 hidden cards!)
     discard: player.discard,
     enchant: player.enchant,
     armorBreakTurns: player.armorBreakTurns,
@@ -56,6 +71,13 @@ export function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     virtueSin: player.virtueSin,
     otherworld: player.otherworld || null,
     finance: player.finance || null,
+    magic: player.magic
+      ? {
+          ...player.magic,
+          // Hide which slot is chosen while still in magic_expose!
+          chosenSlotIdx: isSelf || viewerMatch.phase !== 'magic_expose' ? player.magic.chosenSlotIdx : null,
+        }
+      : null,
     dream: player.dream
       ? {
           stage: player.dream.stage,
@@ -103,9 +125,36 @@ export function sanitizeMatchForViewer(match, viewerPid) {
   if (!match) return null;
   const oppPid = viewerPid === 'p1' ? 'p2' : 'p1';
   const revealBoth =
+    match.phase === 'magic_expose' ||
+    match.phase === 'magic_choice' ||
     match.phase === 'resolving' ||
     match.phase === 'round_end' ||
     match.phase === 'finished';
+
+  // During magic_expose (and magic_choice before resolved), mask opponent's mystery/disguise internals
+  // so opponent sees ONLY the disguised face (【演藝】) and CANNOT deduce which slot is 【謎底】!
+  let oppPlacementView = revealBoth ? match.placements[oppPid] : null;
+  if (
+    oppPlacementView &&
+    match.players[oppPid]?.trait === 'magic' &&
+    match.players[oppPid]?.magic?.performingRound &&
+    (match.phase === 'magic_expose' || match.phase === 'magic_choice')
+  ) {
+    oppPlacementView = oppPlacementView.map((o) => {
+      if (!o || !o.card) return o;
+      const shownId = o.disguiseCardId || o.card.cardId;
+      return {
+        card: {
+          uid: o.card.uid,
+          cardId: shownId,
+          polluted: Boolean(o.card.polluted),
+          mystery: false, // STRICTLY hidden from opponent during 《揭露》!
+        },
+        magicExposed: Boolean(o.magicExposed),
+        magicCaughtNullified: Boolean(o.magicCaughtNullified),
+      };
+    });
+  }
 
   return {
     mode: 'remote',
@@ -127,7 +176,7 @@ export function sanitizeMatchForViewer(match, viewerPid) {
     },
     placements: {
       [viewerPid]: match.placements[viewerPid],
-      [oppPid]: revealBoth ? match.placements[oppPid] : null,
+      [oppPid]: oppPlacementView,
     },
     lockedStatus: {
       p1: Boolean(match.placements.p1),
@@ -179,6 +228,11 @@ export function sanitizeClientSlotOrders(match, pid, rawSlots) {
       order.defenseFruit = {
         mode: raw.defenseFruit.mode || 'physical',
       };
+    }
+    if (raw.magicPerform) order.magicPerform = true;
+    if (raw.disguiseCardId) {
+      order.disguiseCardId = raw.disguiseCardId;
+      if (raw.disguiseShieldElement) order.disguiseShieldElement = raw.disguiseShieldElement;
     }
     clean.push(order);
   }

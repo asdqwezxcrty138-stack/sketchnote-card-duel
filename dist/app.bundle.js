@@ -1,7 +1,7 @@
 (() => {
 // ===== src/data/cards.js =====
 // Complete card, element, trait, constellation, combo, and preset deck definitions
-// Strictly aligned with Base Rules v1.3 and all 8 Trait Rulebooks (月華一 / 審判一 / 星宿一 / 時序一 / 善惡一 / 夢貘一 v1.2, 異界一 v1.1, 金融一 v1.1)
+// Strictly aligned with Base Rules v1.3 and all 9 Trait Rulebooks (月華/審判/星宿/時序/善惡/夢貘 v1.2, 異界/金融 v1.1, 魔術 v1.0)
 const ELEMENTS = {
   physical: { id: 'physical', name: '物理', short: '物', color: '#4A4A52', bg: '#EBEBF0' },
   fire: { id: 'fire', name: '火屬性', short: '火', color: '#C84B31', bg: '#FCEAE6' },
@@ -115,6 +115,17 @@ const TRAITS = {
     exclusiveCards: [],
     summary: '開局分帳（生活現金 $20 + 專用投資金 $20）與自訂休閒／工作標記，透過五大金融工具滾動被動收入，以雙時刻攻防增幅與【財富自由 FIRE】穿防穿盾收割！',
     badgeIcon: 'finance',
+    accent: '#FFCD28',
+  },
+  magic: {
+    id: 'magic',
+    name: '魔術一',
+    short: '魔術',
+    category: '特殊強化 v1.0',
+    startHp: 100,
+    exclusiveCards: [],
+    summary: '每輪 2 張不公開【謎底】暗牌，透過【現場演出】偽裝與敵方 2 張《揭露》進行心理博弈，躲過識破即可解鎖永久「．謎底」強化並於輪末發動 8 傷穿透《成功演出》！',
+    badgeIcon: 'magic',
     accent: '#FFCD28',
   },
 };
@@ -812,6 +823,19 @@ const PRESET_DECKS = {
     shackle: 1,
     purify: 1,
   },
+  magic: {
+    basic_slash: 15,
+    fire_enchant: 10,
+    water_enchant: 0,
+    lightning_enchant: 0,
+    guard: 0,
+    dodge: 14,
+    element_shield: 12,
+    heal: 6,
+    armor_break: 0,
+    shackle: 0,
+    purify: 3,
+  },
 };
 function validateDeckCounts(traitId, counts) {
   const trait = TRAITS[traitId] || TRAITS.none;
@@ -880,6 +904,7 @@ function buildDeckFromCounts(traitId, counts, rng = Math.random, extraOpts = {})
         polluted: false, // 異界一: 【汙染】 (binary true/false)
         owColor: null, // 異界一: 'mirror' | 'define' | 'chaos' | null
         finTag: null, // 金融一: 'leisure' | 'work' | null
+        mystery: false, // 魔術一: 【謎底】 hidden card (cleared at round end)
       });
     }
   }
@@ -1080,6 +1105,31 @@ function createPlayerState(id, name, traitId, deckCounts = null, isAI = false, r
       pendingPhase: null, // 'pre_r1' | 'round_end' | null
       stepAutoSettled: false, // Whether Steps A/B/C already ran for current round_end
       lastRoundLogs: [],
+    },
+    // 魔術一 v1.0 (V4 平衡定案) state
+    magic: {
+      setback: 0, // 【挫敗】 0..4 (hand cap = 10 - setback, min 6)
+      sealedTypes: [], // base cardIds permanently sealed from 【謎底】
+      unlockedSlash: false, // 《基礎劍招．謎底》 +1 permanent base dmg
+      unlockedFire: false, // 《火焰附魔．謎底》 auto +1 fire when basic_slash has no enchant
+      unlockedWater: false, // 《流水附魔．謎底》 stack water onto fire/lightning without reset
+      unlockedLightning: false, // 《雷電附魔．謎底》 all lightning ignores Lightning Shield & 10% reflect
+      unlockedDodge: false, // 《閃避．謎底》 base dodge 50% -> 80%
+      // Per-round performance state (reset each round):
+      hasPerformance: false, // 【魔術表演】
+      performingRound: false,
+      roundOpenHandCounts: {}, // public open hand counts at start of round
+      exposedSlots: [], // enemy's 2 《揭露》 slot indices
+      exposeResolved: false,
+      caughtMystery: false,
+      choiceResolved: false,
+      chosenOption: null, // 1 | 2 | null
+      chosenSlotIdx: null,
+      scheduledSuccessShow: false,
+      physRewindActive: false,
+      elemRewindActive: false,
+      roundPhysDmgTaken: 0,
+      roundElemDmgTaken: 0,
     },
   };
 
@@ -1740,6 +1790,27 @@ function settleFinanceRoundCommit(match, pid, consumptionAmount, logs = []) {
 let activeSlotDmgTracker = null;
 let activeMatchRef = null;
 let activeSlotFinWorkDr = null; // { p1: number, p2: number } for 金融一 【工作時刻】 DR
+
+const REWIND_ELIGIBLE_ELEMENTS = new Set([
+  'fire',
+  'water',
+  'lightning',
+  'dark',
+  'wood',
+  'wind',
+  'ice',
+  'light',
+  'poison',
+]);
+
+function recordMagicRewindDamage(target, element, dealt) {
+  if (!target || target.trait !== 'magic' || !target.magic || dealt <= 0) return;
+  if (element === 'physical') {
+    target.magic.roundPhysDmgTaken = cleanNum(target.magic.roundPhysDmgTaken + dealt);
+  } else if (REWIND_ELIGIBLE_ELEMENTS.has(element)) {
+    target.magic.roundElemDmgTaken = cleanNum(target.magic.roundElemDmgTaken + dealt);
+  }
+}
 function hasActiveMansion(player, mansionId) {
   if (player.trait !== 'constellation') return false;
   const info = MANSION_BY_ID[mansionId];
@@ -2174,6 +2245,7 @@ function dealPassiveDamage(attacker, defender, amount, element, opts = {}) {
 
   const dealt = applyHpDamage(defender, attacker, dmg, { round, logs });
   if (dealt > 0) {
+    recordMagicRewindDamage(defender, elem, dealt);
     logs.push({
       kind: 'damage',
       text: `${label} 對 ${defender.name} 造成 ${fmtNum(dealt)} 點${ELEMENTS[elem]?.name || elem}傷害`,
@@ -2358,11 +2430,16 @@ function resolveRevivesAndDeath(match, logs, killedByMap = {}) {
 
 // Compute effective dodge rate for defender against a given attack
 function computeEffectiveDodgeRate(defender, attacker, opts = {}) {
+  if (opts.magicPerfectDodge) return 1;
   const { element = 'physical', moonPhase = 'day', eclipseNewMoonStacks = 0 } = opts;
   // Base dodge rate
   let rate = 0.5;
   if (defender.trait === 'moon' && defender.moon.nightfallCount > 0) {
     rate = Math.min(1, 0.5 * Math.pow(1.3, defender.moon.nightfallCount));
+  }
+  // 魔術一 《閃避．謎底》永久被動：基礎閃避率 50% -> 80%（+30% 加算）
+  if (defender.trait === 'magic' && defender.magic?.unlockedDodge) {
+    rate = Math.min(1, rate + 0.3);
   }
   // 星宿一 active dodge mansion (+5% additive)
   if (
@@ -2712,13 +2789,20 @@ function resolveSlotInner(match, slotIdx) {
   for (const pid of ['p1', 'p2']) {
     const p = players[pid];
     const order = orders[pid];
+    const magicMode = order.magicMode || null;
+    const effectiveCardId =
+      magicMode === 'disguise' && order.disguiseCardId ? order.disguiseCardId : order.card.cardId;
     ctx[pid] = {
       pid,
       player: p,
       enemy: players[oppOf[pid]],
       order,
       card: order.card,
-      cardId: order.card.cardId,
+      cardId: effectiveCardId,
+      origCardId: order.card.cardId,
+      magicMode,
+      isMysterySkill: magicMode === 'mystery_skill',
+      magicPerfectDodge: false,
       nullified: false,
       fizzled: false,
       judgementCollision: false,
@@ -2780,6 +2864,7 @@ function resolveSlotInner(match, slotIdx) {
       p.dream.radiations = p.dream.radiations.filter((r) => r.remainingTurns > 0);
       const mult = getPassiveDefensePercentMult(p, 'poison', true);
       const dealt = applyHpDamage(p, opp, cleanNum(rawPoison * mult), { round: match.round, logs });
+      recordMagicRewindDamage(p, 'poison', dealt);
       ctx[pid].totalDmgTaken = cleanNum(ctx[pid].totalDmgTaken + dealt);
       logs.push({
         kind: 'dream',
@@ -2954,6 +3039,19 @@ function resolveSlotInner(match, slotIdx) {
       logs.push({
         kind: 'dream',
         text: `${p.name} 處於【迷離】狀態（45% 觸發），一般手牌《${CARDS[c.cardId].name}》無效化！`,
+      });
+    }
+  }
+
+  // 1b-2b. 魔術一 識破整格無效化（被《揭露》貼中【破綻】的【謎底】格）
+  for (const pid of ['p1', 'p2']) {
+    const c = ctx[pid];
+    const p = c.player;
+    if (!c.nullified && c.order.magicCaughtNullified) {
+      c.nullified = true;
+      logs.push({
+        kind: 'magic',
+        text: `${p.name} 第 ${slotIdx + 1} 格【謎底】遭敵方《揭露》識破，整格完全無效化！`,
       });
     }
   }
@@ -3147,21 +3245,55 @@ function resolveSlotInner(match, slotIdx) {
 
     // Defenses
     if (c.cardId === 'guard') {
-      if (hadControl[pid].armorBreak) {
+      if (p.trait === 'magic' && c.isMysterySkill) {
+        // 《防禦．謎底》：當格不額外提供 100% 物擋，改標記本輪物理損傷回溯！
+        p.magic.physRewindActive = true;
+        logs.push({
+          kind: 'magic',
+          text: `${p.name} 發動《防禦．謎底》！標記本輪物理損傷回溯（第 5 格結束存活時回復整輪實受物傷）`,
+        });
+      } else if (hadControl[pid].armorBreak) {
         logs.push({ kind: 'control', text: `${p.name} 處於【破甲】狀態，《防禦》失效！` });
       } else {
         c.guardActive = true;
       }
     } else if (c.cardId === 'dodge') {
-      if (hadControl[pid].shackle) {
+      if (p.trait === 'magic' && c.isMysterySkill) {
+        p.magic.unlockedDodge = true;
+        if (hadControl[pid].shackle) {
+          logs.push({
+            kind: 'magic',
+            text: `${p.name} 解鎖《閃避．謎底》永久 80% 閃避，惟本格受【禁錮】影響閃避失效！`,
+          });
+        } else {
+          c.dodgeActive = true;
+          c.magicPerfectDodge = true;
+          logs.push({
+            kind: 'magic',
+            text: `${p.name} 發動《閃避．謎底》！本格 100% 閃避並永久提升基礎《閃避》機率至 80%！`,
+          });
+        }
+      } else if (hadControl[pid].shackle) {
         logs.push({ kind: 'control', text: `${p.name} 處於【禁錮】狀態，《閃避》失效！` });
       } else {
         c.dodgeActive = true;
       }
     } else if (c.cardId === 'element_shield') {
-      const elems = getOrderShieldElements(c.order);
-      c.shieldElements = elems.length > 0 ? elems : ['fire'];
-      c.shieldElement = c.shieldElements[0];
+      if (p.trait === 'magic' && c.isMysterySkill) {
+        // 《屬性盾．謎底》：改標記本輪元素損傷回溯（排除審判神罰與無屬性真傷）！
+        p.magic.elemRewindActive = true;
+        logs.push({
+          kind: 'magic',
+          text: `${p.name} 發動《屬性盾．謎底》！標記本輪元素損傷回溯（第 5 格結束存活時回復整輪合法實受元素傷）`,
+        });
+      } else {
+        const elems =
+          c.magicMode === 'disguise' && c.order.disguiseShieldElement
+            ? [c.order.disguiseShieldElement]
+            : getOrderShieldElements(c.order);
+        c.shieldElements = elems.length > 0 ? elems : ['fire'];
+        c.shieldElement = c.shieldElements[0];
+      }
     }
 
     // 時序一 《防禦．果》 attachment (0-action)
@@ -3241,6 +3373,16 @@ function resolveSlotInner(match, slotIdx) {
       if (p.trait === 'constellation' && p.constellation.palace === 'baihu') {
         baseFixed = 4;
       }
+      // 魔術一: 《基礎劍招．謎底》當格 6 基傷並永久 +1（3->4）
+      if (p.trait === 'magic') {
+        if (c.isMysterySkill) {
+          baseFixed = 6;
+          p.magic.unlockedSlash = true;
+          logs.push({ kind: 'magic', text: `${p.name} 發動《基礎劍招．謎底》（當格 6 基傷，永久劍招基礎 +1）！` });
+        } else if (p.magic.unlockedSlash) {
+          baseFixed = 4;
+        }
+      }
 
       if (p.enchant && p.enchant.stacks > 0) {
         elem = p.enchant.element;
@@ -3251,10 +3393,20 @@ function resolveSlotInner(match, slotIdx) {
           waterHeal = st;
           if (p.hp < p.maxHp) c.didActiveHeal = true;
         } else if (elem === 'lightning') {
-          enchantExtra = st;
+          enchantExtra = st + (p.enchant.lightningExtraBonus || 0);
           isLightningEnchant = true;
         }
+        // 魔術一 《水附魔．謎底》混疊流水層數
+        if (p.enchant.waterBonusStacks > 0) {
+          enchantExtra += p.enchant.waterBonusStacks;
+          waterHeal += p.enchant.waterBonusStacks;
+          if (p.hp < p.maxHp) c.didActiveHeal = true;
+        }
         p.enchant = null;
+      } else if (p.trait === 'magic' && p.magic.unlockedFire) {
+        // 魔術一 《火附魔．謎底》永久被動：無其他附魔時自動附加 1 層火焰附魔（轉火 +2）
+        elem = 'fire';
+        enchantExtra = 2;
       }
 
       // 月華一: baseFixed multiplied by phase mult (enchantExtra does NOT multiply!)
@@ -3324,6 +3476,7 @@ function resolveSlotInner(match, slotIdx) {
         element: elem,
         undodgeable: false,
         ignoreDarkShield: false,
+        ignoreLightningShield: p.trait === 'magic' && p.magic.unlockedLightning && elem === 'lightning',
         isHandCard: true,
         source: 'basic_slash',
         waterHeal,
@@ -3717,6 +3870,8 @@ function resolveSlotInner(match, slotIdx) {
       if (!blocked && ec.shieldElements.includes(atk.element)) {
         if (atk.element === 'dark' && atk.ignoreDarkShield) {
           logs.push({ kind: 'moon', text: `${p.name} 暗傷直接穿透 ${def.name} 暗屬性盾（不擋不反傷）！` });
+        } else if (atk.element === 'lightning' && atk.ignoreLightningShield) {
+          logs.push({ kind: 'magic', text: `${p.name}《雷附魔．謎底》永久無視 ${def.name} 雷屬性盾且不觸發反傷！` });
         } else if (
           atk.element === 'wood' &&
           p.trait === 'constellation' &&
@@ -3753,6 +3908,7 @@ function resolveSlotInner(match, slotIdx) {
             element: atk.element,
             moonPhase: c.moonPhaseAtStart,
             eclipseNewMoonStacks: atk.eclipsePhase === 'new' ? atk.eclipseStacks : 0,
+            magicPerfectDodge: ec.magicPerfectDodge,
           });
           if (rng() < dodgeRate) {
             blocked = true;
@@ -3941,6 +4097,7 @@ function resolveSlotInner(match, slotIdx) {
     }
 
     const dealt = applyHpDamage(def, p, finalDmg, { round: match.round, logs });
+    recordMagicRewindDamage(def, atk.element, dealt);
     ec.directDmgTaken = cleanNum(ec.directDmgTaken + dealt);
     ec.totalDmgTaken = cleanNum(ec.totalDmgTaken + dealt);
     c.dealtAttackDmg = cleanNum(c.dealtAttackDmg + dealt);
@@ -4060,6 +4217,7 @@ function resolveSlotInner(match, slotIdx) {
             if (guardPierceRatio > 0) fDmg = cleanNum(fDmg * guardPierceRatio);
             fDmg = cleanNum(fDmg * getPassiveDefensePercentMult(def, 'physical', false));
             const fDealt = applyHpDamage(def, p, fDmg, { round: match.round, logs });
+            recordMagicRewindDamage(def, 'physical', fDealt);
             ec.totalDmgTaken = cleanNum(ec.totalDmgTaken + fDealt);
             logs.push({
               kind: 'constellation',
@@ -4390,19 +4548,47 @@ function resolveSlotInner(match, slotIdx) {
 
     const enemyPurified = !ec.nullified && ec.cardId === 'purify';
 
-    // Enchants
+    // Enchants (supports 魔術一 火/水/雷附魔．謎底!)
     const def = CARDS[c.cardId];
     if (def?.category === 'enchant') {
       const elem = def.enchantElement;
-      if (p.enchant && p.enchant.element === elem) {
-        p.enchant.stacks += 1;
-      } else {
-        p.enchant = { element: elem, stacks: 1 };
+      if (p.trait === 'magic' && c.isMysterySkill) {
+        if (elem === 'fire') p.magic.unlockedFire = true;
+        else if (elem === 'water') p.magic.unlockedWater = true;
+        else if (elem === 'lightning') p.magic.unlockedLightning = true;
       }
-      logs.push({
-        kind: 'buff',
-        text: `${p.name}《${def.name}》附魔層數 → ${ELEMENTS[elem].short} ×${p.enchant.stacks}`,
-      });
+
+      if (
+        elem === 'water' &&
+        p.trait === 'magic' &&
+        p.magic.unlockedWater &&
+        p.enchant &&
+        (p.enchant.element === 'fire' || p.enchant.element === 'lightning')
+      ) {
+        p.enchant.waterBonusStacks = (p.enchant.waterBonusStacks || 0) + 1;
+        logs.push({
+          kind: 'magic',
+          text: `${p.name}《水附魔．謎底》疊水不重置！維持${ELEMENTS[p.enchant.element].short}×${p.enchant.stacks}，額外疊加流水 ×${p.enchant.waterBonusStacks}（+${p.enchant.waterBonusStacks} 傷與回血）`,
+        });
+      } else {
+        if (p.enchant && p.enchant.element === elem) {
+          p.enchant.stacks += 1;
+        } else {
+          p.enchant = { element: elem, stacks: 1, waterBonusStacks: 0, lightningExtraBonus: 0 };
+        }
+        if (elem === 'lightning' && p.trait === 'magic' && c.isMysterySkill) {
+          p.enchant.lightningExtraBonus = (p.enchant.lightningExtraBonus || 0) + 2;
+          logs.push({
+            kind: 'magic',
+            text: `${p.name} 發動《雷附魔．謎底》！下次劍招轉雷額外 +3 雷傷，並永久無視敵方雷屬性盾與反傷！`,
+          });
+        } else {
+          logs.push({
+            kind: c.isMysterySkill ? 'magic' : 'buff',
+            text: `${p.name}《${def.name}${c.isMysterySkill ? '．謎底' : ''}》附魔層數 → ${ELEMENTS[elem].short} ×${p.enchant.stacks}${c.isMysterySkill ? '（永久謎底被動已解鎖！）' : ''}`,
+          });
+        }
+      }
     } else if (c.cardId === 'armor_break') {
       if (enemyPurified) {
         logs.push({ kind: 'control', text: `${opp.name}《淨化》抵抗了《破甲》！` });
@@ -4500,6 +4686,20 @@ function resolveSlotInner(match, slotIdx) {
           }
         }
       }
+    }
+    // 魔術一 四類功能基礎牌（治療／淨化／破甲／禁錮）謎底強化：同步執行原卡效果 ＋ 永久 +10 最大血量上限與即時回 10 血！
+    if (
+      p.trait === 'magic' &&
+      c.isMysterySkill &&
+      (c.cardId === 'heal' || c.cardId === 'purify' || c.cardId === 'armor_break' || c.cardId === 'shackle')
+    ) {
+      p.baseMaxHp = cleanNum(p.baseMaxHp + 10);
+      syncMaxHp(p);
+      const bonusH = applyHeal(p, 10);
+      logs.push({
+        kind: 'magic',
+        text: `${p.name} 發動《${CARDS[c.cardId].name}．謎底》！最大血量上限永久 +10（→ ${fmtNum(p.maxHp)}）並即時回復 ${fmtNum(bonusH)} 血！`,
+      });
     }
   }
 
@@ -4603,6 +4803,7 @@ function resolveSlotInner(match, slotIdx) {
           }
           // Bypasses 1-HP lock and passive DR (represents damage conclusion!)
           actualA = applyHpDamage(opp, p, fruitDmg, { bypassLock: true, round: match.round, logs });
+          recordMagicRewindDamage(opp, elem, actualA);
           if (actualA > 0) {
             opp.chronos.soulBar = cleanNum(opp.chronos.soulBar + actualA);
             opp.chronos.soulLinks.push({ id: soulLinkId, remaining: actualA });
@@ -5328,6 +5529,121 @@ function resolveSlotInner(match, slotIdx) {
   return report;
 }
 
+// 魔術一 v1.0 Round-End Effects (after Slot 5 while both alive!):
+// 1) 《防禦．謎底》 & 《屬性盾．謎底》整輪損傷回溯回血
+// 2) 《成功演出》 2火 + 2水 + 2毒 + 2雷 絕對穿透傷（受敵第5格屬性盾擋對應系並反10%；解鎖雷附魔謎底後2雷無視雷盾）+ 消1挫敗
+// 3) 清除當輪演出標記與最後死亡判定
+function resolveMagicRoundEndEffects(match, logs = []) {
+  if (match.phase === 'finished') return;
+  const { p1, p2 } = match.players;
+  const players = { p1, p2 };
+  const oppOf = { p1: 'p2', p2: 'p1' };
+
+  // 1. Rewind heals (only if alive!)
+  for (const pid of ['p1', 'p2']) {
+    const p = players[pid];
+    if (p.trait !== 'magic' || (p.hp <= 0 && p.chronos.soulBar <= 0)) continue;
+    const mg = p.magic;
+    if (mg.physRewindActive && mg.roundPhysDmgTaken > 0) {
+      const h = applyHeal(p, mg.roundPhysDmgTaken);
+      logs.push({
+        kind: 'magic',
+        text: `${p.name}《防禦．謎底》整輪物理損傷回溯！回復本輪實受物傷 +${fmtNum(h)} 血（現 ${fmtNum(p.hp)}/${fmtNum(p.maxHp)}）`,
+      });
+    }
+    if (mg.elemRewindActive && mg.roundElemDmgTaken > 0) {
+      const h = applyHeal(p, mg.roundElemDmgTaken);
+      logs.push({
+        kind: 'magic',
+        text: `${p.name}《屬性盾．謎底》整輪元素損傷回溯！回復本輪合法實受元素傷 +${fmtNum(h)} 血（現 ${fmtNum(p.hp)}/${fmtNum(p.maxHp)}）`,
+      });
+    }
+  }
+
+  // 2. 《成功演出》 (2 Fire + 2 Water + 2 Poison + 2 Lightning = 8 dmg, absolute pierce, undodgeable, penetrates 無敵!)
+  for (const pid of ['p1', 'p2']) {
+    const p = players[pid];
+    const oppPid = oppOf[pid];
+    const opp = players[oppPid];
+    if (p.trait !== 'magic' || !p.magic.scheduledSuccessShow) continue;
+
+    // Inspect opponent's Slot 5 (index 4) active 《屬性盾》
+    const oppSlot5Order = match.placements?.[oppPid]?.[4];
+    let oppShieldElems = [];
+    if (oppSlot5Order && !oppSlot5Order.repayDebt && !oppSlot5Order.magicCaughtNullified) {
+      const effId =
+        oppSlot5Order.magicMode === 'disguise' && oppSlot5Order.disguiseCardId
+          ? oppSlot5Order.disguiseCardId
+          : oppSlot5Order.card?.cardId;
+      const isOppShieldMystery = oppSlot5Order.magicMode === 'mystery_skill';
+      // Also check whether Slot 5 was nullified in slotReports[4]
+      const rep5 = match.slotReports?.[4];
+      const wasNullified =
+        rep5?.logs?.some((l) => l.text.includes(`${opp.name}`) && l.text.includes('無效化')) || false;
+      if (effId === 'element_shield' && !isOppShieldMystery && !wasNullified) {
+        oppShieldElems =
+          oppSlot5Order.magicMode === 'disguise' && oppSlot5Order.disguiseShieldElement
+            ? [oppSlot5Order.disguiseShieldElement]
+            : getOrderShieldElements(oppSlot5Order);
+      }
+    }
+
+    const oppDreamEnh = opp.trait === 'dream' && (opp.dream.stage === 'sleep' || opp.dream.stage === 'deep_sleep');
+    const refRate = oppDreamEnh ? 0.35 : 0.1;
+    const segments = ['fire', 'water', 'poison', 'lightning'];
+    let totalDealt = 0;
+    let totalReflected = 0;
+    const blockedNames = [];
+
+    for (const el of segments) {
+      const shielded =
+        oppShieldElems.includes(el) && !(el === 'lightning' && p.magic.unlockedLightning);
+      if (shielded) {
+        blockedNames.push(ELEMENTS[el].short);
+        const refAmt = cleanNum(2 * refRate);
+        const rd = applyHpDamage(p, opp, refAmt, { round: match.round, logs });
+        totalReflected = cleanNum(totalReflected + rd);
+      } else {
+        const d = applyHpDamage(opp, p, 2, { round: match.round, logs });
+        totalDealt = cleanNum(totalDealt + d);
+      }
+    }
+
+    const hadSetback = p.magic.setback;
+    p.magic.setback = Math.max(0, p.magic.setback - 1);
+    logs.push({
+      kind: 'magic',
+      text: `${p.name} 發動《成功演出》！對 ${opp.name} 造成 ${fmtNum(totalDealt)} 點四系穿透元素傷（火/水/毒/雷${blockedNames.length ? `，第 5 格盾擋 ${blockedNames.join('/')}${totalReflected > 0 ? ` 並反傷 ${fmtNum(totalReflected)}` : ''}` : ''}）${hadSetback > 0 ? `，同時消除 1 層【挫敗】（剩 ${p.magic.setback} 層）` : ''}`,
+    });
+  }
+
+  // 3. Clear per-round magic marks across all zones
+  for (const pid of ['p1', 'p2']) {
+    const p = players[pid];
+    for (const list of [p.hand, p.deck, p.discard]) {
+      for (const c of list) c.mystery = false;
+    }
+    if (p.magic) {
+      p.magic.hasPerformance = false;
+      p.magic.performingRound = false;
+      p.magic.exposedSlots = [];
+      p.magic.exposeResolved = false;
+      p.magic.caughtMystery = false;
+      p.magic.choiceResolved = false;
+      p.magic.chosenOption = null;
+      p.magic.chosenSlotIdx = null;
+      p.magic.scheduledSuccessShow = false;
+      p.magic.physRewindActive = false;
+      p.magic.elemRewindActive = false;
+      p.magic.roundPhysDmgTaken = 0;
+      p.magic.roundElemDmgTaken = 0;
+    }
+  }
+
+  // 4. Final death/revive check after 《成功演出》!
+  resolveRevivesAndDeath(match, logs);
+}
+
 
 // ===== src/engine/game.js =====
 function startNewRound(match) {
@@ -5420,10 +5736,50 @@ function startNewRound(match) {
       }
     }
 
-    // Draw up to 10 open hand cards (preserving any enemy retained 【汙染】 cards!)
-    const needDraw = Math.max(0, 10 - p.hand.length);
+    // Draw up to hand cap (10 normally; 魔術一 is 10 - 【挫敗】, min 6) preserving enemy retained 【汙染】 cards!
+    const handCap = p.trait === 'magic' ? Math.max(6, 10 - (p.magic?.setback || 0)) : 10;
+    const needDraw = Math.max(0, handCap - p.hand.length);
     if (needDraw > 0) {
       drawCards(p, needDraw, match.rng);
+    }
+
+    // 魔術一 Stage A: Reset per-round magic flags & randomly assign up to 2 unsealed 【謎底】 hidden cards!
+    if (p.trait === 'magic') {
+      const mg = p.magic;
+      for (const c of p.hand) c.mystery = false;
+      mg.hasPerformance = true;
+      mg.performingRound = false;
+      mg.exposedSlots = [];
+      mg.exposeResolved = false;
+      mg.caughtMystery = false;
+      mg.choiceResolved = false;
+      mg.chosenOption = null;
+      mg.chosenSlotIdx = null;
+      mg.scheduledSuccessShow = false;
+      mg.physRewindActive = false;
+      mg.elemRewindActive = false;
+      mg.roundPhysDmgTaken = 0;
+      mg.roundElemDmgTaken = 0;
+
+      const eligible = p.hand.filter((c) => !mg.sealedTypes.includes(c.cardId));
+      const pickedPool = [...eligible];
+      shuffleInPlace(pickedPool, match.rng);
+      const numMyst = Math.min(2, pickedPool.length);
+      for (let i = 0; i < numMyst; i++) {
+        pickedPool[i].mystery = true;
+      }
+
+      // Snapshot public open hand counts (non-mystery) for reference & AI deduction
+      const openCounts = {};
+      for (const c of p.hand) {
+        if (!c.mystery) openCounts[c.cardId] = (openCounts[c.cardId] || 0) + 1;
+      }
+      mg.roundOpenHandCounts = openCounts;
+
+      roundLogs.push({
+        kind: 'magic',
+        text: `${p.name} 抽牌完成（手牌 ${p.hand.length} 張，含 ${numMyst} 張不公開【謎底】暗牌，獲得 1 層【魔術表演】）`,
+      });
     }
   }
 
@@ -5453,7 +5809,7 @@ function startNewRound(match) {
       if (
         p.trait === 'otherworld' &&
         !p.otherworld.domainUsed &&
-        opp.hand.length === 10 &&
+        opp.hand.length > 0 &&
         opp.hand.every((c) => c.polluted)
       ) {
         const cands = getOtherworldDomainCandidates(p);
@@ -5544,6 +5900,30 @@ function validatePlacement(match, pid, slotOrders) {
       if (defenseFruitCount > 1) return { valid: false, error: '每輪至多施放 1 次《防禦．果》' };
     }
   }
+
+  // 魔術一 Stage B & C validation
+  if (p.trait === 'magic') {
+    const wantsPerform = slotOrders.some((o) => o.magicPerform);
+    const mysteryCount = slotOrders.filter((o) => o.card.mystery).length;
+    const disguiseSlots = slotOrders.filter((o) => o.disguiseCardId);
+    if (wantsPerform && mysteryCount === 0) {
+      return { valid: false, error: '欲消耗【魔術表演】開演，排入的 5 張牌中須至少包含 1 張【謎底】牌' };
+    }
+    if (disguiseSlots.length > 1) {
+      return { valid: false, error: '【現場演出】每輪僅 1 層，至多只能對 1 張【謎底】牌進行變形偽裝' };
+    }
+    for (const ds of disguiseSlots) {
+      if (!wantsPerform) {
+        return { valid: false, error: '僅於開演（消耗【魔術表演】）時可使用【現場演出】偽裝' };
+      }
+      if (!ds.card.mystery) {
+        return { valid: false, error: '【現場演出】僅能對帶有【謎底】標記的牌進行偽裝' };
+      }
+      if (!p.deckList?.[ds.disguiseCardId] || !CARDS[ds.disguiseCardId]?.isBase) {
+        return { valid: false, error: '【現場演出】只能偽裝為初始 60 張牌庫中實際攜帶的基礎卡牌種類' };
+      }
+    }
+  }
   return { valid: true };
 }
 function buyDreamShopCard(match, pid, cardId, hideSlot = null) {
@@ -5605,20 +5985,167 @@ function submitPlacement(match, pid, slotOrders) {
   // CRITICAL: Do NOT remove placed cards from p.hand (or p.dream.shopHand) until BOTH players have locked in!
   // Otherwise the opponent can see which cards remain and deduce the 5 hidden slots!
   if (match.placements.p1 && match.placements.p2) {
+    let anyMagicPerforming = false;
     for (const id of ['p1', 'p2']) {
       const p = match.players[id];
       const placedUids = new Set(match.placements[id].map((o) => o.card.uid));
       p.hand = p.hand.filter((c) => !placedUids.has(c.uid));
       p.dream.shopHand = p.dream.shopHand.filter((c) => !placedUids.has(c.uid));
       p.judgement.derivedHand = []; // unused derived judgement cards removed from game
-    }
-    match.phase = 'resolving';
-    match.currentSlotIndex = 0;
 
-    // 夢貘一 【邏輯崩壞】 30% Time Desync triggers AFTER both lock in, BEFORE Slot 1 resolves!
-    triggerChaosTimeDesyncIfNeeded(match);
+      if (p.trait === 'magic') {
+        const wantsPerform =
+          p.magic.hasPerformance &&
+          match.placements[id].some((o) => o.magicPerform) &&
+          match.placements[id].some((o) => o.card.mystery);
+        if (wantsPerform) {
+          anyMagicPerforming = true;
+          p.magic.performingRound = true;
+          p.magic.hasPerformance = false;
+          p.magic.exposeResolved = false;
+          p.magic.choiceResolved = false;
+          if (match.roundStartLogs) {
+            match.roundStartLogs.push({
+              kind: 'magic',
+              text: `${p.name} 消耗【魔術表演】正式開演！5 格附【演藝】公開，對手獲得 2 張《揭露》進行推理推敲！`,
+            });
+          }
+        }
+      }
+    }
+
+    if (anyMagicPerforming) {
+      match.phase = 'magic_expose';
+      match.currentSlotIndex = 0;
+    } else {
+      match.phase = 'resolving';
+      match.currentSlotIndex = 0;
+      // 夢貘一 【邏輯崩壞】 30% Time Desync triggers AFTER both lock in, BEFORE Slot 1 resolves!
+      triggerChaosTimeDesyncIfNeeded(match);
+    }
   }
   return { valid: true };
+}
+function submitMagicExpose(match, exposerPid, targetSlotIndices) {
+  if (!match || match.phase !== 'magic_expose') {
+    return { ok: false, error: '目前不在《揭露》檢定階段' };
+  }
+  const targetPid = exposerPid === 'p1' ? 'p2' : 'p1';
+  const exposer = match.players[exposerPid];
+  const target = match.players[targetPid];
+  if (!target || target.trait !== 'magic' || !target.magic.performingRound || target.magic.exposeResolved) {
+    return { ok: false, error: '目前無須對對手執行《揭露》' };
+  }
+  const uniq = Array.from(new Set((targetSlotIndices || []).map(Number))).filter(
+    (n) => Number.isInteger(n) && n >= 0 && n <= 4
+  );
+  if (uniq.length !== 2) {
+    return { ok: false, error: '必須選擇兩張不同的【演藝】行動格貼上【破綻】' };
+  }
+
+  target.magic.exposedSlots = uniq.sort((a, b) => a - b);
+  target.magic.exposeResolved = true;
+  const targetSlots = match.placements[targetPid];
+  for (const idx of target.magic.exposedSlots) {
+    targetSlots[idx].magicExposed = true;
+  }
+
+  const caughtIndices = target.magic.exposedSlots.filter((idx) => targetSlots[idx]?.card?.mystery);
+  const logs = match.roundStartLogs || (match.roundStartLogs = []);
+
+  if (caughtIndices.length > 0) {
+    target.magic.caughtMystery = true;
+    target.magic.choiceResolved = true;
+    for (const idx of caughtIndices) {
+      targetSlots[idx].magicCaughtNullified = true;
+    }
+    target.magic.setback = Math.min(4, target.magic.setback + 1);
+    logs.push({
+      kind: 'magic',
+      text: `🔍 識破成功！${exposer.name} 的《揭露》（第 ${target.magic.exposedSlots.map((i) => i + 1).join('、')} 格）命中 ${target.name} 第 ${caughtIndices.map((i) => i + 1).join('、')} 格【謎底】！該格完全無效化，${target.name} 獲得 +1【挫敗】（共 ${target.magic.setback} 層，下輪手牌上限 ${10 - target.magic.setback} 張）！`,
+    });
+  } else {
+    target.magic.caughtMystery = false;
+    target.magic.choiceResolved = false;
+    logs.push({
+      kind: 'magic',
+      text: `🎭 識破失敗！${exposer.name} 的 2 張《揭露》（第 ${target.magic.exposedSlots.map((i) => i + 1).join('、')} 格）全部落空！等待 ${target.name} 選擇「選項 1（戲法成真）」或「選項 2（揭開謎底）」…`,
+    });
+  }
+
+  const anyUnexposed = ['p1', 'p2'].some(
+    (id) => match.players[id].trait === 'magic' && match.players[id].magic.performingRound && !match.players[id].magic.exposeResolved
+  );
+  if (!anyUnexposed) {
+    const anyNeedChoice = ['p1', 'p2'].some(
+      (id) => match.players[id].trait === 'magic' && match.players[id].magic.performingRound && !match.players[id].magic.choiceResolved
+    );
+    if (anyNeedChoice) {
+      match.phase = 'magic_choice';
+    } else {
+      match.phase = 'resolving';
+      match.currentSlotIndex = 0;
+      triggerChaosTimeDesyncIfNeeded(match);
+    }
+  }
+  return { ok: true, caught: caughtIndices.length > 0 };
+}
+function submitMagicChoice(match, magicPid, option, preferredSlotIdx = null) {
+  if (!match || match.phase !== 'magic_choice') {
+    return { ok: false, error: '目前不在魔術選項決斷階段' };
+  }
+  const p = match.players[magicPid];
+  if (!p || p.trait !== 'magic' || !p.magic.performingRound || p.magic.caughtMystery || p.magic.choiceResolved) {
+    return { ok: false, error: '目前無須宣告魔術選項' };
+  }
+  const opt = Number(option);
+  if (opt !== 1 && opt !== 2) return { ok: false, error: '無效的選項（須為 1 或 2）' };
+
+  const slots = match.placements[magicPid];
+  let targetIdx = null;
+  if (preferredSlotIdx !== null && slots[preferredSlotIdx]?.card?.mystery) {
+    targetIdx = Number(preferredSlotIdx);
+  } else {
+    targetIdx = slots.findIndex((o) => o.card.mystery && o.disguiseCardId);
+    if (targetIdx === -1) targetIdx = slots.findIndex((o) => o.card.mystery);
+  }
+  if (targetIdx === -1) return { ok: false, error: '找不到對應的【謎底】格' };
+
+  const targetOrder = slots[targetIdx];
+  p.magic.chosenOption = opt;
+  p.magic.chosenSlotIdx = targetIdx;
+  p.magic.choiceResolved = true;
+  p.magic.scheduledSuccessShow = true;
+
+  const logs = match.roundStartLogs || (match.roundStartLogs = []);
+  if (opt === 1) {
+    targetOrder.magicMode = 'disguise';
+    const shownName = CARDS[targetOrder.disguiseCardId || targetOrder.card.cardId]?.name || '';
+    logs.push({
+      kind: 'magic',
+      text: `✨ ${p.name} 宣告「選項 1（戲法成真）」：第 ${targetIdx + 1} 格正式依《${shownName}》結算（不封鎖原卡謎底資格），並預約第 5 格結束後發動《成功演出》！`,
+    });
+  } else {
+    targetOrder.magicMode = 'mystery_skill';
+    const origId = targetOrder.card.cardId;
+    if (!p.magic.sealedTypes.includes(origId)) {
+      p.magic.sealedTypes.push(origId);
+    }
+    logs.push({
+      kind: 'magic',
+      text: `🎩 ${p.name} 宣告「選項 2（揭開謎底）」：第 ${targetIdx + 1} 格撤除偽裝，還原發動《${CARDS[origId].name}．謎底》強化並永久封鎖《${CARDS[origId].name}》謎底資格，同時預約第 5 格結束後發動《成功演出》！`,
+    });
+  }
+
+  const anyNeedChoice = ['p1', 'p2'].some(
+    (id) => match.players[id].trait === 'magic' && match.players[id].magic.performingRound && !match.players[id].magic.choiceResolved
+  );
+  if (!anyNeedChoice) {
+    match.phase = 'resolving';
+    match.currentSlotIndex = 0;
+    triggerChaosTimeDesyncIfNeeded(match);
+  }
+  return { ok: true };
 }
 function stepResolveNextSlot(match) {
   if (match.phase !== 'resolving') return null;
@@ -5647,6 +6174,12 @@ function finalizeRound(match) {
   if (match.phase === 'finished') return;
   const lastReportLogs =
     match.slotReports.length > 0 ? match.slotReports[match.slotReports.length - 1].logs : match.roundStartLogs || [];
+
+  // 魔術一 v1.0: After Slot 5 while both alive, resolve Rewind Heals + 《成功演出》 (8-dmg pierce & -1 setback) + death check!
+  if (match.players.p1.trait === 'magic' || match.players.p2.trait === 'magic') {
+    resolveMagicRoundEndEffects(match, lastReportLogs);
+    if (match.phase === 'finished') return;
+  }
 
   for (const pid of ['p1', 'p2']) {
     const p = match.players[pid];
@@ -5866,6 +6399,76 @@ function triggerDemonGateAction(match, pid) {
 
 
 // ===== src/ai/bot.js =====
+function aiRunMagicExpose(match, exposerPid) {
+  if (!match || match.phase !== 'magic_expose') return false;
+  const targetPid = exposerPid === 'p1' ? 'p2' : 'p1';
+  const target = match.players[targetPid];
+  if (!target || target.trait !== 'magic' || !target.magic.performingRound || target.magic.exposeResolved) {
+    return false;
+  }
+  const rng = match.rng || Math.random;
+  const slots = match.placements[targetPid] || [];
+  const openCounts = target.magic.roundOpenHandCounts || {};
+
+  // Deduce based ONLY on public flipped faces vs public open hand counts (zero cheating!)
+  const displayed = slots.map((o) => o?.disguiseCardId || o?.card?.cardId);
+  const shownCounts = {};
+  for (const cid of displayed) shownCounts[cid] = (shownCounts[cid] || 0) + 1;
+
+  const scoredSlots = [0, 1, 2, 3, 4].map((idx) => {
+    const cid = displayed[idx];
+    const openHave = openCounts[cid] || 0;
+    const shown = shownCounts[cid] || 0;
+    let suspicion = rng() * 0.5;
+    if (openHave === 0) suspicion += 100; // 100% guaranteed hidden 【謎底】!
+    else if (shown > openHave) suspicion += 20 + (shown - openHave) * 5; // Over-represented card MUST contain 【謎底】!
+    return { idx, suspicion };
+  });
+  scoredSlots.sort((a, b) => b.suspicion - a.suspicion);
+  const picks = [scoredSlots[0].idx, scoredSlots[1].idx];
+  submitMagicExpose(match, exposerPid, picks);
+  return true;
+}
+function aiRunMagicChoice(match, magicPid) {
+  if (!match || match.phase !== 'magic_choice') return false;
+  const p = match.players[magicPid];
+  if (!p || p.trait !== 'magic' || !p.magic.performingRound || p.magic.caughtMystery || p.magic.choiceResolved) {
+    return false;
+  }
+  const slots = match.placements[magicPid] || [];
+  let targetIdx = slots.findIndex((o) => o.card.mystery && o.disguiseCardId);
+  if (targetIdx === -1) targetIdx = slots.findIndex((o) => o.card.mystery);
+  if (targetIdx === -1) return false;
+
+  const origId = slots[targetIdx].card.cardId;
+  // Count how many base types in deckList are still unsealed
+  const unsealedBaseTypes = Object.keys(p.deckList || {}).filter(
+    (cid) => p.deckList[cid] > 0 && CARDS[cid]?.isBase && !p.magic.sealedTypes.includes(cid)
+  );
+
+  // Prefer Option 2 for high-value permanent unlocks (keep at least 1 anchor unsealed if possible!)
+  let option = 1;
+  const highPriorityUnlock = [
+    'dodge',
+    'fire_enchant',
+    'basic_slash',
+    'water_enchant',
+    'lightning_enchant',
+    'heal',
+    'purify',
+    'armor_break',
+    'shackle',
+  ];
+  if (highPriorityUnlock.includes(origId) && unsealedBaseTypes.length >= 2) {
+    option = 2;
+  } else if ((origId === 'element_shield' || origId === 'guard') && p.hp <= 55 && unsealedBaseTypes.length >= 2) {
+    option = 2;
+  } else if (unsealedBaseTypes.length >= 3 && origId !== 'element_shield') {
+    option = 2;
+  }
+  submitMagicChoice(match, magicPid, option, targetIdx);
+  return true;
+}
 function aiRunFinancePhase(match, pid) {
   const p = match.players[pid];
   if (!p || p.trait !== 'finance' || !p.finance?.pendingPhase) return false;
@@ -6147,16 +6750,28 @@ function aiBuildPlacement(match, pid) {
 
   scored.sort((a, b) => b.score - a.score);
   const needCount = judgeSlot !== null ? 4 : 5;
-  // Ensure at most 1 dream_wake (Slot 5 only) is picked
+  // Ensure at most 1 dream_wake (Slot 5 only) is picked; for 魔術一 prefer placing EXACTLY 1 【謎底】 card!
   const chosen = [];
   let pickedDreamWake = false;
+  let pickedMysteries = 0;
   for (const s of scored) {
     if (chosen.length >= needCount) break;
     if (s.card.cardId === 'dream_wake') {
       if (pickedDreamWake || judgeSlot === 4) continue;
       pickedDreamWake = true;
     }
+    if (p.trait === 'magic' && s.card.mystery) {
+      if (pickedMysteries >= 1) continue;
+      pickedMysteries += 1;
+    }
     chosen.push(s.card);
+  }
+  // Fallback if hand size is small (e.g. 6 cards with 2 mysteries) and need more cards to reach 5
+  if (chosen.length < needCount) {
+    for (const s of scored) {
+      if (chosen.length >= needCount) break;
+      if (!chosen.includes(s.card)) chosen.push(s.card);
+    }
   }
 
   // Order chosen cards tactically into open slots
@@ -6335,6 +6950,32 @@ function aiBuildPlacement(match, pid) {
     slots[sIdx] = order;
   }
 
+  // 魔術一 AI: Subset Disguise (子集偽裝) & Performance Decision
+  if (p.trait === 'magic' && p.magic.hasPerformance) {
+    const mysterySlotIdx = slots.findIndex((o) => o?.card?.mystery);
+    if (mysterySlotIdx !== -1) {
+      const chosenUids = new Set(slots.map((o) => o?.card?.uid));
+      const unplayedOpen = p.hand.filter((c) => !c.mystery && !chosenUids.has(c.uid));
+      const openCounts = p.magic.roundOpenHandCounts || {};
+      const hasOpenPair = Object.values(openCounts).some((cnt) => cnt >= 2);
+      // Perform if we have at least 1 unplayed open card for perfect subset disguise, OR if at 6 cards with a pair!
+      const shouldPerform = unplayedOpen.length >= 1 || hasOpenPair;
+      if (shouldPerform) {
+        slots[0].magicPerform = true;
+        // Pick an unplayed open base card (or any base card from open hand) as the 【現場演出】 disguise!
+        const disguiseTarget =
+          unplayedOpen.find((c) => p.deckList?.[c.cardId] && CARDS[c.cardId]?.isBase) ||
+          p.hand.find((c) => !c.mystery && p.deckList?.[c.cardId] && CARDS[c.cardId]?.isBase);
+        if (disguiseTarget) {
+          slots[mysterySlotIdx].disguiseCardId = disguiseTarget.cardId;
+          if (disguiseTarget.cardId === 'element_shield') {
+            slots[mysterySlotIdx].disguiseShieldElement = enemyElem;
+          }
+        }
+      }
+    }
+  }
+
   return slots;
 }
 
@@ -6484,6 +7125,21 @@ function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     }
   }
 
+  // 魔術一 STRICT PRIVACY: NEVER leak 【謎底】 hidden card's real cardId to opponent!
+  if (!isSelf && player.trait === 'magic') {
+    visibleHand = visibleHand.map((c) =>
+      c.mystery
+        ? {
+            uid: c.uid,
+            cardId: '__hidden_mystery__',
+            mystery: true,
+            masked: true,
+            polluted: Boolean(c.polluted),
+          }
+        : c
+    );
+  }
+
   const clone = {
     id: player.id,
     name: player.name,
@@ -6494,7 +7150,7 @@ function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     baseMaxHp: player.baseMaxHp,
     maxHp: player.maxHp,
     deck: new Array(player.deck.length).fill(null), // STRICTLY hide remaining undrawn deck cards & order
-    hand: visibleHand, // 10-card hand is ALWAYS OPEN/PUBLIC per rules (never leaked by placement)
+    hand: visibleHand, // 10-card hand is ALWAYS OPEN/PUBLIC per rules (except 魔術一 【謎底】 hidden cards!)
     discard: player.discard,
     enchant: player.enchant,
     armorBreakTurns: player.armorBreakTurns,
@@ -6507,6 +7163,13 @@ function sanitizePlayerForViewer(player, isSelf, viewerMatch) {
     virtueSin: player.virtueSin,
     otherworld: player.otherworld || null,
     finance: player.finance || null,
+    magic: player.magic
+      ? {
+          ...player.magic,
+          // Hide which slot is chosen while still in magic_expose!
+          chosenSlotIdx: isSelf || viewerMatch.phase !== 'magic_expose' ? player.magic.chosenSlotIdx : null,
+        }
+      : null,
     dream: player.dream
       ? {
           stage: player.dream.stage,
@@ -6553,9 +7216,36 @@ function sanitizeMatchForViewer(match, viewerPid) {
   if (!match) return null;
   const oppPid = viewerPid === 'p1' ? 'p2' : 'p1';
   const revealBoth =
+    match.phase === 'magic_expose' ||
+    match.phase === 'magic_choice' ||
     match.phase === 'resolving' ||
     match.phase === 'round_end' ||
     match.phase === 'finished';
+
+  // During magic_expose (and magic_choice before resolved), mask opponent's mystery/disguise internals
+  // so opponent sees ONLY the disguised face (【演藝】) and CANNOT deduce which slot is 【謎底】!
+  let oppPlacementView = revealBoth ? match.placements[oppPid] : null;
+  if (
+    oppPlacementView &&
+    match.players[oppPid]?.trait === 'magic' &&
+    match.players[oppPid]?.magic?.performingRound &&
+    (match.phase === 'magic_expose' || match.phase === 'magic_choice')
+  ) {
+    oppPlacementView = oppPlacementView.map((o) => {
+      if (!o || !o.card) return o;
+      const shownId = o.disguiseCardId || o.card.cardId;
+      return {
+        card: {
+          uid: o.card.uid,
+          cardId: shownId,
+          polluted: Boolean(o.card.polluted),
+          mystery: false, // STRICTLY hidden from opponent during 《揭露》!
+        },
+        magicExposed: Boolean(o.magicExposed),
+        magicCaughtNullified: Boolean(o.magicCaughtNullified),
+      };
+    });
+  }
 
   return {
     mode: 'remote',
@@ -6577,7 +7267,7 @@ function sanitizeMatchForViewer(match, viewerPid) {
     },
     placements: {
       [viewerPid]: match.placements[viewerPid],
-      [oppPid]: revealBoth ? match.placements[oppPid] : null,
+      [oppPid]: oppPlacementView,
     },
     lockedStatus: {
       p1: Boolean(match.placements.p1),
@@ -6628,6 +7318,11 @@ function sanitizeClientSlotOrders(match, pid, rawSlots) {
       order.defenseFruit = {
         mode: raw.defenseFruit.mode || 'physical',
       };
+    }
+    if (raw.magicPerform) order.magicPerform = true;
+    if (raw.disguiseCardId) {
+      order.disguiseCardId = raw.disguiseCardId;
+      if (raw.disguiseShieldElement) order.disguiseShieldElement = raw.disguiseShieldElement;
     }
     clean.push(order);
   }
@@ -7174,6 +7869,28 @@ class FirebaseRoomClient {
         return;
       }
       await this.hostBroadcastSfx(match.phase === 'finished' ? 'victory' : 'reveal');
+      await this.hostSyncToFirebase();
+      return;
+    }
+
+    if (type === 'magic_expose') {
+      const res = submitMagicExpose(match, pid, msg.slotIndices);
+      if (!res.ok) {
+        await this.hostSendToastTo(pid, res.error || '《揭露》無效');
+        return;
+      }
+      await this.hostBroadcastSfx(res.caught ? 'clashHit' : 'reveal');
+      await this.hostSyncToFirebase();
+      return;
+    }
+
+    if (type === 'magic_choose') {
+      const res = submitMagicChoice(match, pid, msg.option, msg.slotIdx ?? null);
+      if (!res.ok) {
+        await this.hostSendToastTo(pid, res.error || '選項宣告無效');
+        return;
+      }
+      await this.hostBroadcastSfx('reveal');
       await this.hostSyncToFirebase();
       return;
     }
@@ -7775,6 +8492,13 @@ function getIconSvg(name, size = 28) {
       <circle cx="20" cy="20" r="9.5" fill="#FFFDF4" stroke="#1E1E22" stroke-width="1.5" stroke-dasharray="3 2"/>
       <path d="M20 11 V29 M23.5 14.5 C23.5 13 21.8 12.2 20 12.2 C18 12.2 16.6 13.2 16.6 14.8 C16.6 16.5 18 17.2 20 17.8 C22 18.4 23.6 19.2 23.6 21.2 C23.6 23 22 24.2 19.8 24.2 C17.8 24.2 16.4 23.2 16.2 21.6" stroke="#1E1E22" stroke-width="2.1" stroke-linecap="round"/>
     </svg>`,
+    magic: `<svg ${s}>
+      <path d="M12 24 L14.5 10 H25.5 L28 24 Z" fill="#2D2B36" stroke="#1E1E22" stroke-width="2.1" stroke-linejoin="round"/>
+      <path d="M13 20 H27" stroke="#FFCD28" stroke-width="3.6"/>
+      <ellipse cx="20" cy="25" rx="13.5" ry="3.5" fill="#D6D6DC" stroke="#1E1E22" stroke-width="2"/>
+      <path d="M9 12 L10.5 14.5 L13 15.5 L10.5 16.5 L9 19 L7.5 16.5 L5 15.5 L7.5 14.5 Z" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.1"/>
+      <circle cx="31.5" cy="12" r="2.2" fill="#FFCD28" stroke="#1E1E22" stroke-width="1.3"/>
+    </svg>`,
     cards: `<svg ${s}>
       <rect x="8" y="10" width="15" height="21" rx="2.5" transform="rotate(-8 8 10)" fill="#D6D6DC" stroke="#1E1E22" stroke-width="2"/>
       <rect x="16" y="9" width="15" height="21" rx="2.5" transform="rotate(6 16 9)" fill="#FFCD28" stroke="#1E1E22" stroke-width="2"/>
@@ -7852,6 +8576,8 @@ const ui = {
   selectedCardUid: null, // click hand card -> then click target slot!
   selectedSlotIdx: null, // optional: click empty slot -> then click hand card
   hotseatCurtain: null, // null | { nextPid, reason }
+  magicPerformDraft: { p1: true, p2: true }, // 魔術一: whether to consume 【魔術表演】 when placing 【謎底】
+  magicExposePicks: [], // 魔術一 Stage D: 2 selected slot indices 0..4 for 《揭露》
 
   // Remote multiplayer state
   remote: {
@@ -7911,6 +8637,8 @@ function resetDrafts() {
   };
   ui.selectedCardUid = null;
   ui.selectedSlotIdx = null;
+  ui.magicPerformDraft = { p1: true, p2: true };
+  ui.magicExposePicks = [];
 }
 
 // =========================================================================
@@ -8112,6 +8840,16 @@ function autoRunAIFinanceAndRoundStart() {
       declareNextJudgement(ui.match, pid, dec.slot, dec.theme);
     }
   }
+  if (ui.match.phase === 'magic_expose') {
+    for (const pid of ['p1', 'p2']) {
+      if (ui.match.players[pid].isAI) aiRunMagicExpose(ui.match, pid);
+    }
+  }
+  if (ui.match.phase === 'magic_choice') {
+    for (const pid of ['p1', 'p2']) {
+      if (ui.match.players[pid].isAI) aiRunMagicChoice(ui.match, pid);
+    }
+  }
 }
 
 function beginRoundFlow() {
@@ -8253,12 +8991,30 @@ function serializeSlotsForRemote(slots) {
     targetTimeMark: o.targetTimeMark || null,
     attackFruit: o.attackFruit || null,
     defenseFruit: o.defenseFruit || null,
+    magicPerform: Boolean(o.magicPerform),
+    disguiseCardId: o.disguiseCardId || null,
+    disguiseShieldElement: o.disguiseShieldElement || null,
   }));
 }
 
 function confirmActivePlacement() {
   const pid = ui.activePid;
   const slots = ui.draftSlots[pid];
+  const p = ui.match.players[pid];
+
+  // Apply 魔術一 perform toggle cleanly onto slotOrders
+  if (p.trait === 'magic' && slots.every((s) => s && s.card)) {
+    const hasMyst = slots.some((s) => s.card.mystery);
+    const wantsPerf = Boolean(ui.magicPerformDraft[pid] && hasMyst && p.magic.hasPerformance);
+    for (const s of slots) {
+      s.magicPerform = false;
+      if (!wantsPerf) {
+        s.disguiseCardId = null;
+        s.disguiseShieldElement = null;
+      }
+    }
+    if (wantsPerf) slots[0].magicPerform = true;
+  }
 
   // Remote mode: send to authoritative server!
   if (isRemoteBattle()) {
@@ -8292,6 +9048,7 @@ function confirmActivePlacement() {
       showToast('AI 排陣錯誤：' + aiRes.error);
       return;
     }
+    autoRunAIFinanceAndRoundStart();
     sfx.reveal();
   } else if (ui.mode === 'hotseat') {
     const otherPid = pid === 'p1' ? 'p2' : 'p1';
@@ -8388,6 +9145,8 @@ function renderTopbar() {
   const phaseLabels = {
     finance_pre_r1: '開局前初始理財（Pre-R1）',
     finance_round_end: '輪末金融理財與消費結算',
+    magic_expose: '魔術翻牌：《揭露》推理推敲',
+    magic_choice: '魔術識破失敗：選項 1／2 決斷',
     choose_otherworld: '選擇展開【異界空間】',
     declare_judgement: '宣告下輪審判',
     placement: '階段二：暗置排陣',
@@ -8415,7 +9174,7 @@ function renderTopbar() {
         }
       </div>
       <div class="topbar-right">
-        <span style="font-size:0.74rem;color:var(--ink-soft);font-family:var(--font-num);font-weight:700;">v1.8</span>
+        <span style="font-size:0.74rem;color:var(--ink-soft);font-family:var(--font-num);font-weight:700;">v1.9</span>
         <button class="btn btn-sm" data-action="open-rules">📖 規則速查表</button>
         <button class="btn btn-sm" data-action="toggle-mute">${ui.muted ? '🔇 靜音' : '🔊 音效'}</button>
         ${
@@ -8702,7 +9461,7 @@ function renderLobby() {
         <div class="lobby-hero-title">
           <span class="hl-circle">1 vs 1</span>
           <h1><span class="hl-yellow">心理博弈卡牌對戰</span></h1>
-          <p class="lobby-hero-sub">完整實作《基礎規則 v1.3》與八大專屬特性：《月華一》《審判一》《星宿一》《時序一》《善惡一》《夢貘一》《異界一》《金融一》</p>
+          <p class="lobby-hero-sub">完整實作《基礎規則 v1.3》與九大專屬特性：《月華》《審判》《星宿》《時序》《善惡》《夢貘》《異界》《金融》《魔術》</p>
         </div>
         ${getIconSvg('playerRight', 64)}
       </div>
@@ -9520,11 +10279,111 @@ function renderTraitResources(p, pid, isSelfActive) {
     }
   }
 
+  // === 魔術一 v1.0 Resources ===
+  if (p.trait === 'magic' && p.magic) {
+    const mg = p.magic;
+    const handCap = Math.max(6, 10 - mg.setback);
+    addChip(mg.setback >= 3 ? 'red' : mg.setback > 0 ? 'yellow' : 'green', `🎩 挫敗 ${mg.setback}/4（手牌上限 ${handCap}）`, {
+      icon: 'magic',
+      title: `魔術【挫敗】（${mg.setback} / 4 層）`,
+      badge: `上限 ${handCap} 張`,
+      body: `每次開演遭敵方 2 張《揭露》貼中【謎底】時 +1 層（最高 4 層），每層使手牌上限減少 1 張（最低降至 6 張）。<br/>每次發動輪末<strong>《成功演出》</strong>可消除 1 層【挫敗】並自下輪起恢復手牌上限！`,
+    });
+
+    const unlockedList = [];
+    if (mg.unlockedSlash) unlockedList.push('劍招+1基傷');
+    if (mg.unlockedFire) unlockedList.push('無附魔自動火');
+    if (mg.unlockedWater) unlockedList.push('疊水不重置');
+    if (mg.unlockedLightning) unlockedList.push('雷傷無視雷盾');
+    if (mg.unlockedDodge) unlockedList.push('閃避80%');
+    const funcSealed = ['heal', 'purify', 'armor_break', 'shackle'].filter((id) => mg.sealedTypes.includes(id));
+    if (funcSealed.length > 0) unlockedList.push(`功能+上限(${funcSealed.length}/4)`);
+
+    addChip(unlockedList.length > 0 ? 'purple' : '', `✨ 謎底被動 ${unlockedList.length ? `(${unlockedList.join('・')})` : '尚未解鎖'}`, {
+      icon: 'magic',
+      title: '已解鎖永久「．謎底」被動',
+      badge: `${unlockedList.length} 項生效`,
+      body: unlockedList.length
+        ? [
+            mg.unlockedSlash ? '• <strong>《基礎劍招．謎底》</strong>：基礎劍招固定基礎傷害 +1（3→4）' : '',
+            mg.unlockedFire ? '• <strong>《火附魔．謎底》</strong>：無其他附魔打劍招自動附 1 層火附魔（+2 火傷）' : '',
+            mg.unlockedWater ? '• <strong>《水附魔．謎底》</strong>：有火／雷附魔時打流水不重置，額外疊 +1 傷與 +1 血' : '',
+            mg.unlockedLightning ? '• <strong>《雷附魔．謎底》</strong>：所有雷傷（含《成功演出》2 雷）永久無視雷盾且不反傷' : '',
+            mg.unlockedDodge ? '• <strong>《閃避．謎底》</strong>：基礎《閃避》機率永久提升至 80%' : '',
+            funcSealed.length > 0
+              ? `• <strong>功能牌永久上限</strong>：已解鎖 ${funcSealed.map((id) => `《${CARDS[id].name}》`).join('、')}（各 +10 上限與回 10 血）`
+              : '',
+          ]
+            .filter(Boolean)
+            .join('<br/>')
+        : '透過「開演且敵方 2 張《揭露》全落空 → 選項 2（揭開謎底）」即可解鎖對應基礎牌之永久強化，同時永久封鎖該牌種之【謎底】資格。',
+      wide: true,
+    });
+
+    if (mg.sealedTypes.length > 0) {
+      addChip('', `🔒 封鎖資格 (${mg.sealedTypes.length}種)`, {
+        icon: 'shackle',
+        title: `已封鎖【謎底】資格之牌種（${mg.sealedTypes.length} 種）`,
+        badge: '不再貼謎底',
+        body: `以下牌種於本場剩餘時間內永久不會再被附加【謎底】暗牌標記：<br/><strong>${mg.sealedTypes.map((id) => `《${CARDS[id]?.name || id}》`).join('、')}</strong>`,
+      });
+    }
+    if (mg.scheduledSuccessShow) {
+      addChip('yellow', '🎆 預約《成功演出》8傷', {
+        icon: 'magic',
+        title: '本輪已預約《成功演出》',
+        badge: '第 5 格後自動',
+        body: '第 5 格結算完畢且雙方存活時自動觸發：造成 <strong>2火＋2水＋2毒＋2雷（共 8 點）</strong>絕對穿透元素傷（僅受敵第 5 格屬性盾擋對應系；解鎖雷附魔謎底後 2 雷穿盾），並消除 1 層【挫敗】！',
+      });
+    }
+    if (mg.physRewindActive) {
+      addChip('blue', `🔄 物傷回溯 (${fmtNum(mg.roundPhysDmgTaken)})`, {
+        icon: 'shield',
+        title: '《防禦．謎底》整輪物理回溯',
+        badge: '第 5 格後回血',
+        body: `只要撐過第 5 格仍存活，輪末立即回復本輪第 1～5 格累計承受之實際物理傷害總和（目前累計 <strong>${fmtNum(mg.roundPhysDmgTaken)}</strong> 點）。`,
+      });
+    }
+    if (mg.elemRewindActive) {
+      addChip('blue', `🔄 屬傷回溯 (${fmtNum(mg.roundElemDmgTaken)})`, {
+        icon: 'element_shield',
+        title: '《屬性盾．謎底》整輪元素回溯',
+        badge: '第 5 格後回血',
+        body: `只要撐過第 5 格仍存活，輪末立即回復本輪第 1～5 格累計承受之合法元素傷害總和（目前累計 <strong>${fmtNum(mg.roundElemDmgTaken)}</strong> 點；排除審判神罰、無屬性真傷與異界苦痛）。`,
+      });
+    }
+  }
+
   return chips.join('');
 }
 
 function renderCardHtml(card, opts = {}) {
-  const { playable = false, used = false, selected = false, compact = false, pid = 'p1', derived = false } = opts;
+  const { playable = false, used = false, selected = false, compact = false, pid = 'p1', derived = false, isOpponentView = false } = opts;
+
+  // 魔術一 STRICT HIDDEN CARD MASKING: Opponent NEVER sees 【謎底】 real card face!
+  const hideMysteryFace =
+    card.masked ||
+    card.cardId === '__hidden_mystery__' ||
+    (card.mystery && isOpponentView && ui.mode !== 'sandbox');
+
+  if (hideMysteryFace) {
+    const nid = registerPassiveNote({
+      icon: 'magic',
+      title: '對手隱藏暗牌：【謎底】',
+      badge: '不公開資訊',
+      body: '《魔術一》每輪隨機將最多 2 張未封鎖資格的手牌設為【謎底】暗牌，抽牌階段對敵方完全保密！<br/>若對手消耗【魔術表演】開演，你將於翻牌後獲得 2 張《揭露》推敲並貼出【破綻】。',
+    });
+    return `
+      <div class="game-card mystery-hidden ${compact ? 'compact' : ''}" data-note-passive="${nid}">
+        <div class="card-cat-bar utility"></div>
+        ${getIconSvg('magic', compact ? 24 : 28)}
+        <div class="card-title">謎底暗牌</div>
+        ${compact ? '' : `<div class="card-desc">牌面隱藏</div>`}
+        ${card.polluted ? `<div class="card-mark-row"><span class="card-mark-tag polluted">☣ 汙染</span></div>` : ''}
+      </div>
+    `;
+  }
+
   const def = CARDS[card.cardId];
   if (!def) return '';
   const markTags = [];
@@ -9557,10 +10416,13 @@ function renderCardHtml(card, opts = {}) {
         : `<span class="card-mark-tag fin-work">💼 工作</span>`
     );
   }
+  if (card.mystery) {
+    markTags.push(`<span class="card-mark-tag magic-mystery">🎩 謎底</span>`);
+  }
   const markHtml = markTags.length ? `<div class="card-mark-row">${markTags.join('')}</div>` : '';
 
   return `
-    <div class="game-card ${compact ? 'compact' : ''} ${playable ? 'playable' : ''} ${used ? 'used' : ''} ${selected ? 'selected' : ''} ${derived ? 'derived' : ''} ${card.polluted ? 'is-polluted' : ''}"
+    <div class="game-card ${compact ? 'compact' : ''} ${playable ? 'playable' : ''} ${used ? 'used' : ''} ${selected ? 'selected' : ''} ${derived ? 'derived' : ''} ${card.polluted ? 'is-polluted' : ''} ${card.mystery ? 'is-mystery' : ''}"
          ${playable ? `data-action="play-hand-card" data-pid="${pid}" data-uid="${card.uid}"` : ''}
          data-note-card="${card.cardId}"
          ${card.mansionMark ? `data-note-mansion="${card.mansionMark}"` : ''}
@@ -9569,7 +10431,8 @@ function renderCardHtml(card, opts = {}) {
          ${card.dreamWalk ? `data-note-dreamwalk="1"` : ''}
          ${card.owColor ? `data-note-owcolor="${card.owColor}"` : ''}
          ${card.polluted ? `data-note-polluted="1"` : ''}
-         ${card.finTag ? `data-note-fintag="${card.finTag}"` : ''}>
+         ${card.finTag ? `data-note-fintag="${card.finTag}"` : ''}
+         ${card.mystery ? `data-note-mystery="1"` : ''}>
       <div class="card-cat-bar ${def.category}"></div>
       ${getIconSvg(def.icon, compact ? 24 : 28)}
       <div class="card-title">${def.name}</div>
@@ -9716,6 +10579,7 @@ function renderPlayerHud(pid, isTop) {
                   selected: isEditingThis && ui.selectedCardUid === c.uid,
                   compact: isTop && !isEditingThis,
                   pid,
+                  isOpponentView: isTop && !isEditingThis,
                 })
               )
               .join('')}
@@ -9731,7 +10595,12 @@ function renderPlayerHud(pid, isTop) {
 function renderSlotBox(pid, slotIdx) {
   const m = ui.match;
   const p = m.players[pid];
-  const isResolvingOrDone = m.phase === 'resolving' || m.phase === 'round_end' || m.phase === 'finished';
+  const isResolvingOrDone =
+    m.phase === 'magic_expose' ||
+    m.phase === 'magic_choice' ||
+    m.phase === 'resolving' ||
+    m.phase === 'round_end' ||
+    m.phase === 'finished';
   const isEditing = isPlayerCurrentlyEditing(pid);
   const judgeSlot = p.trait === 'judgement' ? p.judgement.currentSlot : null;
   const isJudgeSlot = judgeSlot === slotIdx;
@@ -9779,10 +10648,22 @@ function renderSlotBox(pid, slotIdx) {
     `;
   }
 
-  const def = CARDS[order.card.cardId];
+  // 魔術一: Display disguised face when in magic_expose/magic_choice (for opponent) or Option 1 (disguise)!
+  const isOppInspectingMagic =
+    (m.phase === 'magic_expose' || m.phase === 'magic_choice') &&
+    ((isRemoteBattle() && pid !== ui.remote.yourPid) || (!isRemoteBattle() && ui.mode !== 'sandbox' && p.isAI));
+  const shownCardId =
+    (order.magicMode === 'disguise' && order.disguiseCardId) ||
+    (isOppInspectingMagic && order.disguiseCardId)
+      ? order.disguiseCardId
+      : order.card.cardId;
+  const def = CARDS[shownCardId] || CARDS[order.card.cardId];
   const tags = [];
-  const shieldElems = getOrderShieldElements(order);
-  if (shieldElems.length > 0) {
+  const shieldElems =
+    shownCardId === 'element_shield' && order.magicMode === 'disguise' && order.disguiseShieldElement
+      ? [order.disguiseShieldElement]
+      : getOrderShieldElements(order);
+  if (shieldElems.length > 0 && !isOppInspectingMagic && order.magicMode !== 'mystery_skill') {
     tags.push(`<span class="slot-mini-tag blue">${shieldElems.map((el) => ELEMENTS[el].short).join('/')}盾</span>`);
   }
   if (order.repayDebt) {
@@ -9816,6 +10697,17 @@ function renderSlotBox(pid, slotIdx) {
         ? `<span class="slot-mini-tag">🏖️休</span>`
         : `<span class="slot-mini-tag blue">💼工</span>`
     );
+  }
+  if (order.magicCaughtNullified) {
+    tags.push(`<span class="slot-mini-tag red">❌識破無效</span>`);
+  } else if (order.magicMode === 'mystery_skill') {
+    tags.push(`<span class="slot-mini-tag">🎩謎底強化</span>`);
+  } else if (order.magicMode === 'disguise') {
+    tags.push(`<span class="slot-mini-tag purple">🎭戲法成真</span>`);
+  } else if (order.magicExposed) {
+    tags.push(`<span class="slot-mini-tag blue">🔍破綻(空)</span>`);
+  } else if (!isOppInspectingMagic && order.card.mystery) {
+    tags.push(`<span class="slot-mini-tag purple">🎩謎底${order.disguiseCardId ? `→${CARDS[order.disguiseCardId].name}` : ''}</span>`);
   }
 
   const noteExtras = [];
@@ -9864,9 +10756,28 @@ function renderClashBoard() {
     isRemoteBattle() &&
     (m.phase === 'finance_pre_r1' || m.phase === 'finance_round_end') &&
     !m.players[ui.remote.yourPid]?.finance?.pendingPhase;
+  const remoteWaitingMagicExpose =
+    isRemoteBattle() &&
+    m.phase === 'magic_expose' &&
+    !(
+      m.players[ui.remote.yourPid === 'p1' ? 'p2' : 'p1']?.magic?.performingRound &&
+      !m.players[ui.remote.yourPid === 'p1' ? 'p2' : 'p1']?.magic?.exposeResolved
+    );
+  const remoteWaitingMagicChoice =
+    isRemoteBattle() &&
+    m.phase === 'magic_choice' &&
+    !(
+      m.players[ui.remote.yourPid]?.magic?.performingRound &&
+      !m.players[ui.remote.yourPid]?.magic?.caughtMystery &&
+      !m.players[ui.remote.yourPid]?.magic?.choiceResolved
+    );
 
   let headerRight = '';
-  if (remoteWaitingFinance) {
+  if (remoteWaitingMagicExpose) {
+    headerRight = `<span class="chip purple">🎭 對手正檢視你的 5 張【演藝】牌面並貼出 2 張《揭露》…</span>`;
+  } else if (remoteWaitingMagicChoice) {
+    headerRight = `<span class="chip purple">🎩 你的 2 張《揭露》落空！等待對手選擇選項 1／2…</span>`;
+  } else if (remoteWaitingFinance) {
     headerRight = `<span class="chip yellow">⏳ 等待對手完成《金融一》資產配置與消費結算…</span>`;
   } else if (remoteWaitingOwChoice) {
     headerRight = `<span class="chip purple">⏳ 等待對手選擇展開【異界空間】…</span>`;
@@ -9875,12 +10786,21 @@ function renderClashBoard() {
   } else if (remoteWaitingLock) {
     headerRight = `<span class="chip green">✓ 你已鎖定 5 格，等待對手鎖定後同時翻牌…</span>`;
   } else if (m.phase === 'placement' && !ui.hotseatCurtain) {
+    const magicHasDraftMystery =
+      pActive.trait === 'magic' && ui.draftSlots[ui.activePid].some((s) => s?.card?.mystery);
     headerRight = `
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
         ${
           ui.mode === 'sandbox'
             ? `<button class="btn btn-sm ${ui.activePid === 'p1' ? 'btn-primary' : ''}" data-action="sandbox-switch" data-pid="p1">控制玩家 A</button>
                <button class="btn btn-sm ${ui.activePid === 'p2' ? 'btn-primary' : ''}" data-action="sandbox-switch" data-pid="p2">控制玩家 B</button>`
+            : ''
+        }
+        ${
+          pActive.trait === 'magic' && pActive.magic.hasPerformance && magicHasDraftMystery
+            ? `<button class="btn btn-sm ${ui.magicPerformDraft[ui.activePid] ? 'btn-primary' : ''}" data-action="toggle-magic-perform" data-pid="${ui.activePid}">
+                 ${ui.magicPerformDraft[ui.activePid] ? '🎭 本輪開演（已啟用）' : '⏸ 本輪停演（按原牌結算）'}
+               </button>`
             : ''
         }
         <button class="btn btn-sm" data-action="auto-fill">🎲 自動排陣</button>
@@ -10119,6 +11039,148 @@ function renderBattle() {
 // =========================================================================
 // MODALS
 // =========================================================================
+
+function renderMagicExposeModal() {
+  const m = ui.match;
+  if (!m || m.phase !== 'magic_expose') return '';
+  let exposerPid = null;
+  if (isRemoteBattle()) {
+    const mine = ui.remote.yourPid;
+    const opp = mine === 'p1' ? 'p2' : 'p1';
+    if (m.players[opp]?.magic?.performingRound && !m.players[opp]?.magic?.exposeResolved) {
+      exposerPid = mine;
+    }
+  } else {
+    exposerPid = ['p1', 'p2'].find((id) => {
+      const opp = id === 'p1' ? 'p2' : 'p1';
+      return !m.players[id].isAI && m.players[opp]?.magic?.performingRound && !m.players[opp]?.magic?.exposeResolved;
+    });
+  }
+  if (!exposerPid) return '';
+
+  const targetPid = exposerPid === 'p1' ? 'p2' : 'p1';
+  const exposer = m.players[exposerPid];
+  const target = m.players[targetPid];
+  const targetSlots = m.placements[targetPid] || [];
+  const openCounts = target.magic.roundOpenHandCounts || {};
+  const openSummary = Object.entries(openCounts)
+    .map(([cid, cnt]) => `${CARDS[cid]?.name || cid}×${cnt}`)
+    .join('、');
+
+  return `
+    <div class="modal-backdrop">
+      <div class="sketch-box taped modal-card wide">
+        <div class="modal-head">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            ${getIconSvg('magic', 32)}
+            <div>
+              <strong style="font-size:1.14rem;">🔍 ${exposer.name} 推理推敲：貼出 2 張《揭露》【破綻】</strong>
+              <div style="font-size:0.8rem;color:var(--ink-soft);">
+                對手 <strong>${target.name}</strong> 已消耗【魔術表演】開演！請從下方 5 張翻開的【演藝】牌面中選出 <strong>2 格</strong>貼上【破綻】（貼中【謎底】即識破無效化並令對方 +1 挫敗）。
+              </div>
+            </div>
+          </div>
+          <span class="chip yellow">已選 ${ui.magicExposePicks.length} / 2 格</span>
+        </div>
+
+        <div style="padding:8px 12px;background:#FFF9E0;border:1.8px dashed var(--ink);border-radius:8px;font-size:0.8rem;margin-bottom:12px;">
+          👁️ <strong>對手本輪抽牌公開明牌參考（不含暗牌）：</strong>${openSummary || '（無公開明牌）'}
+        </div>
+
+        <div class="slots-grid" style="margin-bottom:14px;">
+          ${targetSlots
+            .map((o, idx) => {
+              const shownId = o?.disguiseCardId || o?.card?.cardId;
+              const def = CARDS[shownId];
+              const picked = ui.magicExposePicks.includes(idx);
+              return `
+                <button class="slot-box filled ${picked ? 'slot-target-ready' : ''}" style="cursor:pointer;"
+                        data-action="magic-toggle-expose" data-slot="${idx}">
+                  <div style="font-family:var(--font-num);font-weight:700;font-size:0.82rem;">第 ${idx + 1} 格</div>
+                  ${getIconSvg(def?.icon || 'cards', 30)}
+                  <div class="card-title">${def?.name || shownId}</div>
+                  <span class="slot-mini-tag ${picked ? 'red' : ''}">${picked ? '🔍 已貼【破綻】' : '點擊選取'}</span>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+
+        <div style="text-align:right;">
+          <button class="btn btn-primary" data-action="magic-confirm-expose" data-pid="${exposerPid}" ${ui.magicExposePicks.length !== 2 ? 'disabled' : ''}>
+            🔍 確認貼出 2 張《揭露》（${ui.magicExposePicks.length}/2）
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+const MYSTERY_SKILL_DESCRIPTIONS = {
+  basic_slash: '當格 6 物理傷（可吃附魔；已解鎖火附魔謎底無其他附魔則打 8 火傷）＋ 永久《基礎劍招》固定基傷 +1（3→4）',
+  fire_enchant: '當格疊 1 火附魔 ＋ 永久無其他附魔打劍招自動附 1 層火附魔（轉火 +2 火傷）',
+  water_enchant: '當格疊 1 水附魔 ＋ 永久在已有火／雷附魔時打流水不重置原屬性，額外疊 +1 傷與 +1 血',
+  lightning_enchant: '當格下次劍招轉雷 +3 雷傷（保留閃避失敗 +2）＋ 永久所有雷傷（含《成功演出》2 雷）無視雷盾且不反傷',
+  guard: '當格標記【物理損傷回溯】：第 5 格結束仍存活時，一口氣回復本輪第 1～5 格實受物理傷害總和',
+  dodge: '當格 100% 閃避（仍吃禁錮與無法閃避）＋ 永久基礎《閃避》機率由 50% 提升至 80%',
+  element_shield: '當格標記【元素損傷回溯】：第 5 格結束仍存活時，一口氣回復本輪第 1～5 格合法元素傷害總和（排除神罰與真傷）',
+  heal: '同步執行《治療》原卡效果 ＋ 立即「最大血量上限永久 +10」並「即時回復 10 血」',
+  purify: '同步執行《淨化》原卡效果 ＋ 立即「最大血量上限永久 +10」並「即時回復 10 血」',
+  armor_break: '同步執行《破甲》原卡效果 ＋ 立即「最大血量上限永久 +10」並「即時回復 10 血」',
+  shackle: '同步執行《禁錮》原卡效果 ＋ 立即「最大血量上限永久 +10」並「即時回復 10 血」',
+};
+
+function renderMagicChoiceModal() {
+  const m = ui.match;
+  if (!m || m.phase !== 'magic_choice') return '';
+  let magicPid = null;
+  if (isRemoteBattle()) {
+    const mine = ui.remote.yourPid;
+    if (m.players[mine]?.magic?.performingRound && !m.players[mine]?.magic?.caughtMystery && !m.players[mine]?.magic?.choiceResolved) {
+      magicPid = mine;
+    }
+  } else {
+    magicPid = ['p1', 'p2'].find(
+      (id) => !m.players[id].isAI && m.players[id]?.magic?.performingRound && !m.players[id]?.magic?.caughtMystery && !m.players[id]?.magic?.choiceResolved
+    );
+  }
+  if (!magicPid) return '';
+
+  const p = m.players[magicPid];
+  const slots = m.placements[magicPid] || [];
+  let targetIdx = slots.findIndex((o) => o?.card?.mystery && o?.disguiseCardId);
+  if (targetIdx === -1) targetIdx = slots.findIndex((o) => o?.card?.mystery);
+  if (targetIdx === -1) return '';
+  const targetOrder = slots[targetIdx];
+  const origId = targetOrder.card.cardId;
+  const disguiseId = targetOrder.disguiseCardId || origId;
+
+  return `
+    <div class="modal-backdrop">
+      <div class="sketch-box taped modal-card">
+        <div class="modal-head">
+          <div class="ribbon-banner">🎭 ${p.name} 演出躲過《揭露》！請選擇選項 1／2</div>
+        </div>
+        <p style="margin:0 0 12px;font-size:0.88rem;">
+          對手 2 張《揭露》（第 ${p.magic.exposedSlots.map((i) => i + 1).join('、')} 格）全部落空！請決定第 <strong>${targetIdx + 1} 格【謎底】</strong>（原牌《${CARDS[origId].name}》${disguiseId !== origId ? `／偽裝《${CARDS[disguiseId].name}》` : ''}）的結算方式（兩種選項皆會預約第 5 格後 8 傷穿透《成功演出》並消 1 挫敗）：
+        </p>
+
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <button class="choice-btn" style="text-align:left;padding:12px 14px;" data-action="magic-confirm-choice" data-pid="${magicPid}" data-opt="1" data-slot="${targetIdx}">
+            <div style="font-size:1rem;margin-bottom:4px;">✨ 選項 1（戲法成真）：依《${CARDS[disguiseId].name}》結算</div>
+            <div style="font-size:0.8rem;font-weight:400;color:var(--ink-soft);">本格正式執行指定變形牌《${CARDS[disguiseId].name}》效果，<strong>不封鎖《${CARDS[origId].name}》之【謎底】資格</strong>，並預約輪末《成功演出》。</div>
+          </button>
+
+          <button class="choice-btn active" style="text-align:left;padding:12px 14px;" data-action="magic-confirm-choice" data-pid="${magicPid}" data-opt="2" data-slot="${targetIdx}">
+            <div style="font-size:1rem;margin-bottom:4px;">🎩 選項 2（揭開謎底）：發動《${CARDS[origId].name}．謎底》永久強化！</div>
+            <div style="font-size:0.8rem;font-weight:400;color:var(--ink);">${MYSTERY_SKILL_DESCRIPTIONS[origId] || ''}</div>
+            <div style="font-size:0.75rem;color:var(--red);margin-top:4px;">※ 發動後永久封鎖《${CARDS[origId].name}》之【謎底】資格，並預約輪末《成功演出》。</div>
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
 
 function renderFinanceModal() {
   const m = ui.match;
@@ -10458,6 +11520,55 @@ function renderSlotConfigModal() {
         }
 
         ${
+          p.trait === 'magic' && order.card.mystery && p.magic.hasPerformance
+            ? (() => {
+                const otherDisguiseIdx = ui.draftSlots[pid].findIndex((o, i) => i !== slotIdx && o?.disguiseCardId);
+                const deckBaseTypes = Object.keys(p.deckList || {}).filter(
+                  (cid) => p.deckList[cid] > 0 && CARDS[cid]?.isBase
+                );
+                const usedUids = getUsedCardUids(pid);
+                const unplacedOpen = Array.from(
+                  new Set(p.hand.filter((c) => !c.mystery && !usedUids.has(c.uid)).map((c) => c.cardId))
+                );
+                return `
+          <div style="margin:10px 0;padding:10px;border:1.8px solid var(--ink);border-radius:8px;background:var(--purple-soft);">
+            <div style="font-weight:700;margin-bottom:4px;">🎭【現場演出】秘密變形偽裝（每輪限對 1 張謎底牌${otherDisguiseIdx !== -1 ? `，目前用於第 ${otherDisguiseIdx + 1} 格` : ''}）</div>
+            <div style="font-size:0.76rem;color:var(--ink-soft);margin-bottom:6px;">
+              💡 子集偽裝建議（偽裝成以下未上場明牌可鎖死對手 40% 盲猜）：<strong>${unplacedOpen.length ? unplacedOpen.map((id) => CARDS[id].name).join('、') : '目前無未上場明牌'}</strong>
+            </div>
+            <div class="option-grid">
+              <button class="choice-btn ${!order.disguiseCardId ? 'active' : ''}" data-action="slot-set-disguise" data-cid="" ${otherDisguiseIdx !== -1 ? 'disabled' : ''}>維持原牌</button>
+              ${deckBaseTypes
+                .map(
+                  (cid) => `
+                <button class="choice-btn ${order.disguiseCardId === cid ? 'active' : ''}" data-action="slot-set-disguise" data-cid="${cid}" ${otherDisguiseIdx !== -1 ? 'disabled' : ''}>
+                  ${CARDS[cid].name}
+                </button>
+              `
+                )
+                .join('')}
+            </div>
+            ${
+              order.disguiseCardId === 'element_shield'
+                ? `
+              <div style="margin-top:6px;font-size:0.8rem;">
+                <strong>偽裝《屬性盾》預設防守屬性：</strong>
+                <div class="option-grid">
+                  ${SHIELD_ELEMENTS.map(
+                    (el) => `<button class="choice-btn ${(order.disguiseShieldElement || 'fire') === el ? 'active' : ''}" data-action="slot-set-disguise-shield" data-el="${el}">${ELEMENTS[el].name}</button>`
+                  ).join('')}
+                </div>
+              </div>
+            `
+                : ''
+            }
+          </div>
+        `;
+              })()
+            : ''
+        }
+
+        ${
           canTianqing
             ? `
           <div style="margin:10px 0;padding:10px;border:1.8px solid var(--ink);border-radius:8px;background:#FFF9DC;">
@@ -10788,6 +11899,7 @@ function renderRulesModal() {
     { id: 'dream', label: '夢貘一 v1.2' },
     { id: 'otherworld', label: '異界一 v1.1' },
     { id: 'finance', label: '金融一 v1.1' },
+    { id: 'magic', label: '魔術一 v1.0' },
   ];
 
   const bodies = {
@@ -10879,6 +11991,14 @@ function renderRulesModal() {
         <li><strong>效用、低消與嚴格 FIRE：</strong><code>U = max(0, 0.75×max(0, Ct−20)^0.85×(1+0.25×Lt) + 2.2×Lt − 0.08×D)</code>；<code>Ct &lt; $20</code> 扣實血 ceil(1.2×gap)＋永扣上限 ceil(0.5×gap)＋下輪 U 折半；<code>Ct &gt; $20</code> QoL 回血 <code>min(3, 0.08×(Ct−20))</code>。當輪 <strong>D=0、無貸款違約且被動收入 ≥ $8</strong> 啟動【財富自由 FIRE】：【休閒】攻擊<strong>穿防 40%、穿盾 40%（免反傷）＋附固定真傷 min(10, 0.18×U)</strong>！</li>
       </ul>
     `,
+    magic: `
+      <p><strong>【謎底】暗牌與五階段推敲（v1.0 / V4 定案，60 張純基礎牌）：</strong>每輪手牌上限為 <strong>10 − 【挫敗】</strong>（挫敗最高 4 層，最低 6 張），抽牌後隨機 2 張未封鎖資格牌附<strong>【謎底】</strong>對敵隱藏。排入【謎底】時可決定開演（敵獲 2 張《揭露》）並以【現場演出】將其中 1 張偽裝為牌庫既有基礎牌。</p>
+      <ul>
+        <li><strong>翻牌識破檢定：</strong>敵方對 5 格【演藝】貼出 2 張【破綻】。貼中【謎底】→ <strong>整格完全無效化</strong>（原卡與變形皆不結算）並 <strong>+1【挫敗】</strong>；2 張全落空 → 魔術方選<strong>選項 1（戲法成真：依變形牌結算）</strong>或<strong>選項 2（揭開謎底：還原發動「．謎底」強化並永久封鎖該牌種資格）</strong>，同時預約輪末<strong>《成功演出》</strong>！</li>
+        <li><strong>輪末《成功演出》：</strong>第 5 格結束存活自動觸發，造成 <strong>2火＋2水＋2毒＋2雷（共 8 點）</strong>絕對穿透元素傷（無視減傷、閃避與《無敵》；僅受敵第 5 格《屬性盾》擋對應系並反 10%）並<strong>消除 1 層【挫敗】</strong>。</li>
+        <li><strong>全套「．謎底」強化：</strong>劍招（當格 6 傷＋永久 +1 基傷）、火附魔（無附魔打劍招自動附 1 火）、水附魔（已有火／雷時疊水不重置＋每層 +1 傷回 1 血）、雷附魔（當格 +3 雷＋永久所有雷傷無視雷盾無反傷）、防禦／屬性盾（整輪實受物傷／合法元素傷回溯回血，排除神罰與真傷）、閃避（當格 100%＋永久 80% 基礎閃避）、治療／淨化／破甲／禁錮（各自獨立：原卡同步執行＋永久上限 +10 並回 10 血）。</li>
+      </ul>
+    `,
   };
 
   return `
@@ -10925,6 +12045,8 @@ function render(opts = {}) {
     ${renderViewDeckModal()}
     ${renderDreamShopModal()}
     ${renderFinanceModal()}
+    ${renderMagicExposeModal()}
+    ${renderMagicChoiceModal()}
     ${renderOtherworldChoiceModal()}
     ${renderJudgementDeclareModal()}
     ${renderSlotConfigModal()}
@@ -11073,6 +12195,11 @@ function showStickyNoteForTarget(targetEl, clientX, clientY) {
         targetEl.dataset.noteFintag === 'leisure'
           ? '<div><strong>🏖️ 【休閒】標記（金融一）</strong>：攻擊享 +4.5%×U（上限 170%）與副業 +$2/擊（上限 $6）；FIRE 狀態下穿防穿盾 40%（免反傷）＋附固定真傷！</div>'
           : '<div><strong>💼 【工作】標記（金融一）</strong>：受最終傷害降低 1.6%×U（上限 45%），且有效結算時於輪末領取 $10 工資！</div>'
+      );
+    }
+    if (targetEl.dataset.noteMystery) {
+      extras.push(
+        '<div><strong>🎩 【謎底】暗牌（魔術一）</strong>：對敵隱藏！上場並開演可點擊格位設定【現場演出】偽裝；若敵 2 張《揭露》全落空，可選「戲法成真」或「揭開謎底」解鎖永久強化並發動輪末 8 傷《成功演出》！</div>'
       );
     }
     if (targetEl.dataset.noteExtra) {
@@ -11350,6 +12477,67 @@ appEl.addEventListener('click', (e) => {
   } else if (action === 'set-judge-theme') {
     ui.judgeDraftTheme = btn.dataset.theme;
     render();
+  } else if (action === 'toggle-magic-perform') {
+    const pid = btn.dataset.pid;
+    ui.magicPerformDraft[pid] = !ui.magicPerformDraft[pid];
+    sfx.cardPlace();
+    render();
+  } else if (action === 'slot-set-disguise') {
+    const { pid, slotIdx } = ui.slotModal;
+    const cid = btn.dataset.cid || null;
+    ui.draftSlots[pid][slotIdx].disguiseCardId = cid;
+    if (cid === 'element_shield' && !ui.draftSlots[pid][slotIdx].disguiseShieldElement) {
+      ui.draftSlots[pid][slotIdx].disguiseShieldElement = 'fire';
+    }
+    sfx.cardPlace();
+    render();
+  } else if (action === 'slot-set-disguise-shield') {
+    const { pid, slotIdx } = ui.slotModal;
+    ui.draftSlots[pid][slotIdx].disguiseShieldElement = btn.dataset.el;
+    sfx.cardPlace();
+    render();
+  } else if (action === 'magic-toggle-expose') {
+    const slot = Number(btn.dataset.slot);
+    if (ui.magicExposePicks.includes(slot)) {
+      ui.magicExposePicks = ui.magicExposePicks.filter((x) => x !== slot);
+    } else if (ui.magicExposePicks.length < 2) {
+      ui.magicExposePicks = [...ui.magicExposePicks, slot];
+    } else {
+      ui.magicExposePicks = [ui.magicExposePicks[1], slot];
+    }
+    sfx.cardPlace();
+    render();
+  } else if (action === 'magic-confirm-expose') {
+    const pid = btn.dataset.pid;
+    const picks = [...ui.magicExposePicks];
+    if (isRemoteBattle()) {
+      remoteClient.send({ type: 'magic_expose', slotIndices: picks });
+      ui.magicExposePicks = [];
+    } else {
+      const res = submitMagicExpose(ui.match, pid, picks);
+      if (!res.ok) showToast(res.error);
+      else {
+        ui.magicExposePicks = [];
+        autoRunAIFinanceAndRoundStart();
+        sfx[res.caught ? 'clashHit' : 'reveal']();
+      }
+      render();
+    }
+  } else if (action === 'magic-confirm-choice') {
+    const pid = btn.dataset.pid;
+    const opt = Number(btn.dataset.opt);
+    const slotIdx = btn.dataset.slot !== undefined ? Number(btn.dataset.slot) : null;
+    if (isRemoteBattle()) {
+      remoteClient.send({ type: 'magic_choose', option: opt, slotIdx });
+    } else {
+      const res = submitMagicChoice(ui.match, pid, opt, slotIdx);
+      if (!res.ok) showToast(res.error);
+      else {
+        autoRunAIFinanceAndRoundStart();
+        sfx.reveal();
+      }
+      render();
+    }
   } else if (action === 'fin-set-cd-term') {
     ui.finDraft.cdTerm = Number(btn.dataset.term);
     render();
@@ -11531,6 +12719,10 @@ appEl.addEventListener('click', (e) => {
         p.finance.cash += 20;
         p.finance.utility += 15;
         p.finance.fireActive = true;
+      } else if (p.trait === 'magic') {
+        p.magic.unlockedSlash = true;
+        p.magic.unlockedFire = true;
+        p.magic.unlockedDodge = true;
       } else if (p.trait === 'virtue_sin') {
         p.virtueSin.merit += 10;
         p.virtueSin.sin += 10;

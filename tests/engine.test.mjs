@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createMatchState, genUid, setDreamWalkOnAllAttackCards, syncMaxHp } from '../src/engine/state.js';
 import { activateOtherworldDomain, openDemonGate, resolveSlot } from '../src/engine/resolver.js';
 import { computeFinanceUtilityPreview, runFinanceAutoStepsABC } from '../src/engine/finance.js';
+import { sanitizeMatchForViewer } from '../src/net/sanitize.js';
 import {
   buyDreamShopCard,
   chooseOtherworldDomain,
@@ -9,6 +10,8 @@ import {
   finalizeRound,
   performFinanceOp,
   startNewRound,
+  submitMagicChoice,
+  submitMagicExpose,
   submitPlacement,
   resolveAllRemainingSlots,
 } from '../src/engine/game.js';
@@ -1167,6 +1170,202 @@ test('Otherworld Domain + Finance: skip round-end death checks (Step C & Step G)
   assert.equal(m.winReason, '');
   assert.ok(m.players.p1.hp < 0);
   assert.ok(m.players.p2.hp <= 0);
+});
+
+console.log('=== 10. 魔術一 v1.0 (V4 定案) ===');
+
+test('Magic v1.0 Ex1 + Secrecy: Subset Disguise (Heal disguised as Slash) + Option 2 (+10 MaxHP & +12 Heal, sealed) + 8-dmg piercing Success Show vs 48.8% DR Judgement', () => {
+  const m = createMatchState({ p1Trait: 'magic', p2Trait: 'judgement' });
+  startNewRound(m);
+  // Set P2 Judgement with 3 Prestige + Authority (0.8^3 = 0.512 => 48.8% DR!)
+  m.players.p2.judgement.prestige = 3;
+  m.players.p2.judgement.authority = true;
+  m.players.p2.judgement.nextSlot = 0;
+  m.players.p2.judgement.nextTheme = 'forbid_attack';
+  syncMaxHp(m.players.p2);
+  m.phase = 'placement';
+
+  // Verify remote sanitizer STRICTLY masks P1's 【謎底】 cards from P2!
+  const p2ViewPlacement = sanitizeMatchForViewer(m, 'p2');
+  const maskedCards = p2ViewPlacement.players.p1.hand.filter((c) => c.mystery);
+  assert.equal(maskedCards.length, 2);
+  assert.equal(maskedCards.every((c) => c.cardId === '__hidden_mystery__' && c.masked === true), true);
+
+  // Craft P1 hand with 1 Mystery Heal disguised as Basic Slash in Slot 2 (index 2)
+  m.players.p1.hp = 85;
+  const mystHeal = makeCard('heal', { mystery: true });
+  const o1 = makeOrder('basic_slash'); o1.magicPerform = true;
+  const o2 = makeOrder('dodge');
+  const o3 = { card: mystHeal, disguiseCardId: 'basic_slash' };
+  const o4 = makeOrder('element_shield', { shieldElement: 'fire' });
+  const o5 = makeOrder('fire_enchant');
+  m.players.p1.hand = [o1.card, o2.card, o3.card, o4.card, o5.card];
+  const p2Slots = [makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  m.players.p2.hand = p2Slots.map((x) => x.card);
+
+  submitPlacement(m, 'p1', [o1, o2, o3, o4, o5]);
+  submitPlacement(m, 'p2', p2Slots);
+  assert.equal(m.phase, 'magic_expose');
+
+  // Verify P2 viewing magic_expose sees disguised 'basic_slash' in Slot 2 and mystery=false (ZERO leak!)
+  const p2ViewExpose = sanitizeMatchForViewer(m, 'p2');
+  assert.equal(p2ViewExpose.placements.p1[2].card.cardId, 'basic_slash');
+  assert.equal(p2ViewExpose.placements.p1[2].card.mystery, false);
+
+  // P2 exposes Slots 0 & 3 -> both miss Slot 2!
+  const expRes = submitMagicExpose(m, 'p2', [0, 3]);
+  assert.equal(expRes.ok, true);
+  assert.equal(expRes.caught, false);
+  assert.equal(m.phase, 'magic_choice');
+
+  // P1 picks Option 2 (Reveal Mystery Heal -> +2 normal heal +10 MaxHP +10 heal = 97 HP / 110 MaxHP, seals 'heal')
+  assert.equal(submitMagicChoice(m, 'p1', 2, 2).ok, true);
+  assert.equal(m.phase, 'resolving');
+  assert.equal(m.players.p1.magic.sealedTypes.includes('heal'), true);
+
+  resolveAllRemainingSlots(m);
+  assert.equal(m.players.p1.maxHp, 110);
+  assert.equal(m.players.p1.hp, 97); // 85 + 2 + 10 = 97
+  // P2 takes 0 from slot 0 (blocked by Guard) + full 8 piercing dmg from 《成功演出》 ignoring 48.8% DR -> 100 - 8 = 92!
+  assert.equal(m.players.p2.hp, 92);
+});
+
+test('Magic v1.0 Ex2: Fire Sword 6 dmg (Slash+Fire unlocked) & Lightning+2Water 7 Lightning dmg +2 Heal piercing Lightning Shield with 0 reflect', () => {
+  // Part A: unlockedSlash + unlockedFire -> bare Basic Slash = 6 Fire penetrating Guard!
+  const m1 = createMatchState({ p1Trait: 'magic', p2Trait: 'none' });
+  m1.round = 4;
+  m1.players.p1.magic.unlockedSlash = true;
+  m1.players.p1.magic.unlockedFire = true;
+  m1.placements.p1 = [makeOrder('basic_slash'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  m1.placements.p2 = [makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard'), makeOrder('guard')];
+  resolveSlot(m1, 0);
+  assert.equal(m1.players.p2.hp, 94); // 100 - 6 = 94
+
+  // Part B: unlockedSlash + unlockedLightning + unlockedWater -> 1 Lightning + 2 Water -> 7 Lightning + 2 Heal ignoring Lightning Shield!
+  const m2 = createMatchState({ p1Trait: 'magic', p2Trait: 'none' });
+  m2.round = 5;
+  m2.players.p1.hp = 80;
+  m2.players.p1.magic.unlockedSlash = true;
+  m2.players.p1.magic.unlockedLightning = true;
+  m2.players.p1.magic.unlockedWater = true;
+  m2.placements.p1 = [
+    makeOrder('lightning_enchant'),
+    makeOrder('water_enchant'),
+    makeOrder('water_enchant'),
+    makeOrder('basic_slash'),
+    makeOrder('guard'),
+  ];
+  m2.placements.p2 = [
+    makeOrder('guard'),
+    makeOrder('guard'),
+    makeOrder('guard'),
+    makeOrder('element_shield', { shieldElement: 'lightning' }),
+    makeOrder('guard'),
+  ];
+  for (let i = 0; i < 4; i++) resolveSlot(m2, i);
+  assert.equal(m2.players.p2.hp, 93); // 100 - 7 = 93 (pierced Lightning Shield!)
+  assert.equal(m2.players.p1.hp, 82); // 80 + 2 water heal (0 reflect!)
+});
+
+test('Magic v1.0 Ex3: Caught Mystery Dodge completely nullified (23.6 hits full, +1 Setback -> 4 -> 6-card hand) & Success Show reduces Setback 4 -> 3', () => {
+  const m = createMatchState({ p1Trait: 'magic', p2Trait: 'moon' });
+  m.round = 5;
+  m.players.p1.magic.setback = 3;
+  m.players.p1.magic.hasPerformance = true;
+  m.players.p1.magic.unlockedDodge = true;
+  m.players.p2.moon = { stacks: 10, isNight: true, phases: ['new', 'new', 'crescent', 'new', 'new'], nightfallCount: 0 };
+
+  const mystDodge = makeCard('dodge', { mystery: true });
+  const o1 = makeOrder('guard'); o1.magicPerform = true;
+  const o2 = makeOrder('guard');
+  const o3 = { card: mystDodge, disguiseCardId: 'element_shield' };
+  const o4 = makeOrder('guard');
+  const o5 = makeOrder('guard');
+  const p2Slots = [makeOrder('guard'), makeOrder('guard'), makeOrder('eclipse_codex'), makeOrder('guard'), makeOrder('guard')];
+  m.players.p1.hand = [o1.card, o2.card, o3.card, o4.card, o5.card];
+  m.players.p2.hand = p2Slots.map((x) => x.card);
+
+  submitPlacement(m, 'p1', [o1, o2, o3, o4, o5]);
+  submitPlacement(m, 'p2', p2Slots);
+  // P2 exposes Slot 2 -> catches Mystery Dodge!
+  const expRes = submitMagicExpose(m, 'p2', [1, 2]);
+  assert.equal(expRes.caught, true);
+  assert.equal(m.players.p1.magic.setback, 4);
+  assert.equal(m.phase, 'resolving');
+
+  resolveAllRemainingSlots(m);
+  // Dodge was COMPLETELY nullified (neither 50% nor 80% triggered!) -> ate full 23.6 Crescent Eclipse!
+  assert.equal(m.players.p1.hp, 76.4);
+
+  // Next round hand cap = 10 - 4 = 6 cards!
+  startNewRound(m);
+  assert.equal(m.players.p1.hand.length, 6);
+
+  // Succeeding in Round 6 reduces Setback 4 -> 3!
+  const p1Hand = m.players.p1.hand;
+  const mystCard = p1Hand.find((c) => c.mystery);
+  const others = p1Hand.filter((c) => !c.mystery).slice(0, 4);
+  const r6p1 = [
+    { card: mystCard, magicPerform: true },
+    ...others.map((card) => ({ card, shieldElement: 'fire' })),
+  ];
+  const r6p2 = m.players.p2.hand.slice(0, 5).map((card) => ({ card, shieldElement: 'fire' }));
+  assert.equal(submitPlacement(m, 'p1', r6p1).valid, true);
+  assert.equal(submitPlacement(m, 'p2', r6p2).valid, true);
+  // P2 misses Slot 0
+  submitMagicExpose(m, 'p2', [3, 4]);
+  submitMagicChoice(m, 'p1', 1, 0);
+  resolveAllRemainingSlots(m);
+  assert.equal(m.players.p1.magic.setback, 3);
+});
+
+test('Magic v1.0 Ex4: Element Shield Mystery full-round elem rewind (phys & Judgement Sanction excluded) & Otherworld 7/7 shrunk-hand pollution trigger', () => {
+  // Part A: Element Shield Mystery full-round rewind (Physical excluded, Elemental rewound)
+  const m = createMatchState({ p1Trait: 'magic', p2Trait: 'moon' });
+  m.round = 6;
+  m.players.p1.hp = 62;
+  m.players.p1.baseMaxHp = 110;
+  syncMaxHp(m.players.p1);
+  m.players.p1.magic.hasPerformance = true;
+  m.players.p2.moon = { stacks: 10, isNight: true, phases: ['crescent', 'new', 'full', 'new', 'new'], nightfallCount: 0 };
+
+  const mystShield = makeCard('element_shield', { mystery: true });
+  const p1Slots = [
+    { card: makeCard('purify'), magicPerform: true },
+    { card: mystShield, disguiseCardId: 'basic_slash' },
+    makeOrder('purify'),
+    makeOrder('purify'),
+    makeOrder('purify'),
+  ];
+  const p2Slots = [
+    makeOrder('basic_slash'),   // Slot 0: Crescent Phys = 3.6 Phys (excluded from elem rewind!)
+    makeOrder('fire_enchant'),  // Slot 1: +1 Fire
+    makeOrder('eclipse_codex'), // Slot 2: Full Moon with 10 stacks = 34.8 Dark (rewound!)
+    makeOrder('basic_slash'),   // Slot 3: New Moon + 1 Fire = 5.0 Fire (rewound!)
+    makeOrder('purify'),
+  ];
+  m.players.p1.hand = p1Slots.map((x) => x.card);
+  m.players.p2.hand = p2Slots.map((x) => x.card);
+
+  assert.equal(submitPlacement(m, 'p1', p1Slots).valid, true);
+  assert.equal(submitPlacement(m, 'p2', p2Slots).valid, true);
+  submitMagicExpose(m, 'p2', [3, 4]); // misses Slot 1!
+  submitMagicChoice(m, 'p1', 2, 1); // Option 2: 《屬性盾．謎底》!
+  resolveAllRemainingSlots(m);
+  // Elem dmg = 34.8 + 5.0 = 39.8; Phys dmg = 3.6; HP before rewind = 62 - 3.6 - 39.8 = 18.6; Rewind heals +39.8 -> 58.4!
+  assert.equal(m.players.p1.hp, 58.4);
+  // P2 took 8 from 《成功演出》 -> 92
+  assert.equal(m.players.p2.hp, 92);
+
+  // Part B: Magic with 3 Setbacks (7-card cap) + 7/7 polluted cards triggers Otherworld Condition 1!
+  const m2 = createMatchState({ p1Trait: 'otherworld', p2Trait: 'magic' });
+  m2.players.p1.otherworld.mirror = 6;
+  m2.players.p2.magic.setback = 3; // cap 7
+  for (const c of m2.players.p2.deck) c.polluted = true;
+  startNewRound(m2);
+  assert.equal(m2.players.p2.hand.length, 7);
+  assert.ok(m2.otherworldDomain !== null);
+  assert.equal(m2.otherworldDomain.type, 'mirror');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

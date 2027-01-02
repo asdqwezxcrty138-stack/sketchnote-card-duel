@@ -12,6 +12,8 @@ import {
   resolveAllRemainingSlots,
   startNewRound,
   stepResolveNextSlot,
+  submitMagicChoice,
+  submitMagicExpose,
   submitPlacement,
   triggerDemonGateAction,
 } from '../engine/game.js';
@@ -468,6 +470,28 @@ export class FirebaseRoomClient {
         return;
       }
       await this.hostBroadcastSfx(match.phase === 'finished' ? 'victory' : 'reveal');
+      await this.hostSyncToFirebase();
+      return;
+    }
+
+    if (type === 'magic_expose') {
+      const res = submitMagicExpose(match, pid, msg.slotIndices);
+      if (!res.ok) {
+        await this.hostSendToastTo(pid, res.error || '《揭露》無效');
+        return;
+      }
+      await this.hostBroadcastSfx(res.caught ? 'clashHit' : 'reveal');
+      await this.hostSyncToFirebase();
+      return;
+    }
+
+    if (type === 'magic_choose') {
+      const res = submitMagicChoice(match, pid, msg.option, msg.slotIdx ?? null);
+      if (!res.ok) {
+        await this.hostSendToastTo(pid, res.error || '選項宣告無效');
+        return;
+      }
+      await this.hostBroadcastSfx('reveal');
       await this.hostSyncToFirebase();
       return;
     }

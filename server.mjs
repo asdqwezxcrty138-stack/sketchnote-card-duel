@@ -17,6 +17,8 @@ import {
   resolveAllRemainingSlots,
   startNewRound,
   stepResolveNextSlot,
+  submitMagicChoice,
+  submitMagicExpose,
   submitPlacement,
   triggerDemonGateAction,
 } from './src/engine/game.js';
@@ -478,6 +480,28 @@ export function createGameServer(opts = {}) {
           return;
         }
         broadcastSfx(room, match.phase === 'finished' ? 'victory' : 'reveal');
+        broadcastRoom(room);
+        return;
+      }
+
+      if (type === 'magic_expose') {
+        const res = submitMagicExpose(match, pid, msg.slotIndices);
+        if (!res.ok) {
+          sendJson(ws, { type: 'toast', message: res.error || '《揭露》無效' });
+          return;
+        }
+        broadcastSfx(room, res.caught ? 'clashHit' : 'reveal');
+        broadcastRoom(room);
+        return;
+      }
+
+      if (type === 'magic_choose') {
+        const res = submitMagicChoice(match, pid, msg.option, msg.slotIdx ?? null);
+        if (!res.ok) {
+          sendJson(ws, { type: 'toast', message: res.error || '選項宣告無效' });
+          return;
+        }
+        broadcastSfx(room, 'reveal');
         broadcastRoom(room);
         return;
       }

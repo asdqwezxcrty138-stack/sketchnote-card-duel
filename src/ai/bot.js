@@ -5,8 +5,82 @@ import {
   buyDreamShopCard,
   commitFinanceStep,
   performFinanceOp,
+  submitMagicChoice,
+  submitMagicExpose,
   triggerDemonGateAction,
 } from '../engine/game.js';
+
+export function aiRunMagicExpose(match, exposerPid) {
+  if (!match || match.phase !== 'magic_expose') return false;
+  const targetPid = exposerPid === 'p1' ? 'p2' : 'p1';
+  const target = match.players[targetPid];
+  if (!target || target.trait !== 'magic' || !target.magic.performingRound || target.magic.exposeResolved) {
+    return false;
+  }
+  const rng = match.rng || Math.random;
+  const slots = match.placements[targetPid] || [];
+  const openCounts = target.magic.roundOpenHandCounts || {};
+
+  // Deduce based ONLY on public flipped faces vs public open hand counts (zero cheating!)
+  const displayed = slots.map((o) => o?.disguiseCardId || o?.card?.cardId);
+  const shownCounts = {};
+  for (const cid of displayed) shownCounts[cid] = (shownCounts[cid] || 0) + 1;
+
+  const scoredSlots = [0, 1, 2, 3, 4].map((idx) => {
+    const cid = displayed[idx];
+    const openHave = openCounts[cid] || 0;
+    const shown = shownCounts[cid] || 0;
+    let suspicion = rng() * 0.5;
+    if (openHave === 0) suspicion += 100; // 100% guaranteed hidden 【謎底】!
+    else if (shown > openHave) suspicion += 20 + (shown - openHave) * 5; // Over-represented card MUST contain 【謎底】!
+    return { idx, suspicion };
+  });
+  scoredSlots.sort((a, b) => b.suspicion - a.suspicion);
+  const picks = [scoredSlots[0].idx, scoredSlots[1].idx];
+  submitMagicExpose(match, exposerPid, picks);
+  return true;
+}
+
+export function aiRunMagicChoice(match, magicPid) {
+  if (!match || match.phase !== 'magic_choice') return false;
+  const p = match.players[magicPid];
+  if (!p || p.trait !== 'magic' || !p.magic.performingRound || p.magic.caughtMystery || p.magic.choiceResolved) {
+    return false;
+  }
+  const slots = match.placements[magicPid] || [];
+  let targetIdx = slots.findIndex((o) => o.card.mystery && o.disguiseCardId);
+  if (targetIdx === -1) targetIdx = slots.findIndex((o) => o.card.mystery);
+  if (targetIdx === -1) return false;
+
+  const origId = slots[targetIdx].card.cardId;
+  // Count how many base types in deckList are still unsealed
+  const unsealedBaseTypes = Object.keys(p.deckList || {}).filter(
+    (cid) => p.deckList[cid] > 0 && CARDS[cid]?.isBase && !p.magic.sealedTypes.includes(cid)
+  );
+
+  // Prefer Option 2 for high-value permanent unlocks (keep at least 1 anchor unsealed if possible!)
+  let option = 1;
+  const highPriorityUnlock = [
+    'dodge',
+    'fire_enchant',
+    'basic_slash',
+    'water_enchant',
+    'lightning_enchant',
+    'heal',
+    'purify',
+    'armor_break',
+    'shackle',
+  ];
+  if (highPriorityUnlock.includes(origId) && unsealedBaseTypes.length >= 2) {
+    option = 2;
+  } else if ((origId === 'element_shield' || origId === 'guard') && p.hp <= 55 && unsealedBaseTypes.length >= 2) {
+    option = 2;
+  } else if (unsealedBaseTypes.length >= 3 && origId !== 'element_shield') {
+    option = 2;
+  }
+  submitMagicChoice(match, magicPid, option, targetIdx);
+  return true;
+}
 
 export function aiRunFinancePhase(match, pid) {
   const p = match.players[pid];
@@ -292,16 +366,28 @@ export function aiBuildPlacement(match, pid) {
 
   scored.sort((a, b) => b.score - a.score);
   const needCount = judgeSlot !== null ? 4 : 5;
-  // Ensure at most 1 dream_wake (Slot 5 only) is picked
+  // Ensure at most 1 dream_wake (Slot 5 only) is picked; for 魔術一 prefer placing EXACTLY 1 【謎底】 card!
   const chosen = [];
   let pickedDreamWake = false;
+  let pickedMysteries = 0;
   for (const s of scored) {
     if (chosen.length >= needCount) break;
     if (s.card.cardId === 'dream_wake') {
       if (pickedDreamWake || judgeSlot === 4) continue;
       pickedDreamWake = true;
     }
+    if (p.trait === 'magic' && s.card.mystery) {
+      if (pickedMysteries >= 1) continue;
+      pickedMysteries += 1;
+    }
     chosen.push(s.card);
+  }
+  // Fallback if hand size is small (e.g. 6 cards with 2 mysteries) and need more cards to reach 5
+  if (chosen.length < needCount) {
+    for (const s of scored) {
+      if (chosen.length >= needCount) break;
+      if (!chosen.includes(s.card)) chosen.push(s.card);
+    }
   }
 
   // Order chosen cards tactically into open slots
@@ -478,6 +564,32 @@ export function aiBuildPlacement(match, pid) {
     }
 
     slots[sIdx] = order;
+  }
+
+  // 魔術一 AI: Subset Disguise (子集偽裝) & Performance Decision
+  if (p.trait === 'magic' && p.magic.hasPerformance) {
+    const mysterySlotIdx = slots.findIndex((o) => o?.card?.mystery);
+    if (mysterySlotIdx !== -1) {
+      const chosenUids = new Set(slots.map((o) => o?.card?.uid));
+      const unplayedOpen = p.hand.filter((c) => !c.mystery && !chosenUids.has(c.uid));
+      const openCounts = p.magic.roundOpenHandCounts || {};
+      const hasOpenPair = Object.values(openCounts).some((cnt) => cnt >= 2);
+      // Perform if we have at least 1 unplayed open card for perfect subset disguise, OR if at 6 cards with a pair!
+      const shouldPerform = unplayedOpen.length >= 1 || hasOpenPair;
+      if (shouldPerform) {
+        slots[0].magicPerform = true;
+        // Pick an unplayed open base card (or any base card from open hand) as the 【現場演出】 disguise!
+        const disguiseTarget =
+          unplayedOpen.find((c) => p.deckList?.[c.cardId] && CARDS[c.cardId]?.isBase) ||
+          p.hand.find((c) => !c.mystery && p.deckList?.[c.cardId] && CARDS[c.cardId]?.isBase);
+        if (disguiseTarget) {
+          slots[mysterySlotIdx].disguiseCardId = disguiseTarget.cardId;
+          if (disguiseTarget.cardId === 'element_shield') {
+            slots[mysterySlotIdx].disguiseShieldElement = enemyElem;
+          }
+        }
+      }
+    }
   }
 
   return slots;

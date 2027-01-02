@@ -49,6 +49,7 @@ export function buildDeckFromCounts(traitId, counts, rng = Math.random, extraOpt
         polluted: false, // 異界一: 【汙染】 (binary true/false)
         owColor: null, // 異界一: 'mirror' | 'define' | 'chaos' | null
         finTag: null, // 金融一: 'leisure' | 'work' | null
+        mystery: false, // 魔術一: 【謎底】 hidden card (cleared at round end)
       });
     }
   }
@@ -250,6 +251,31 @@ export function createPlayerState(id, name, traitId, deckCounts = null, isAI = f
       pendingPhase: null, // 'pre_r1' | 'round_end' | null
       stepAutoSettled: false, // Whether Steps A/B/C already ran for current round_end
       lastRoundLogs: [],
+    },
+    // 魔術一 v1.0 (V4 平衡定案) state
+    magic: {
+      setback: 0, // 【挫敗】 0..4 (hand cap = 10 - setback, min 6)
+      sealedTypes: [], // base cardIds permanently sealed from 【謎底】
+      unlockedSlash: false, // 《基礎劍招．謎底》 +1 permanent base dmg
+      unlockedFire: false, // 《火焰附魔．謎底》 auto +1 fire when basic_slash has no enchant
+      unlockedWater: false, // 《流水附魔．謎底》 stack water onto fire/lightning without reset
+      unlockedLightning: false, // 《雷電附魔．謎底》 all lightning ignores Lightning Shield & 10% reflect
+      unlockedDodge: false, // 《閃避．謎底》 base dodge 50% -> 80%
+      // Per-round performance state (reset each round):
+      hasPerformance: false, // 【魔術表演】
+      performingRound: false,
+      roundOpenHandCounts: {}, // public open hand counts at start of round
+      exposedSlots: [], // enemy's 2 《揭露》 slot indices
+      exposeResolved: false,
+      caughtMystery: false,
+      choiceResolved: false,
+      chosenOption: null, // 1 | 2 | null
+      chosenSlotIdx: null,
+      scheduledSuccessShow: false,
+      physRewindActive: false,
+      elemRewindActive: false,
+      roundPhysDmgTaken: 0,
+      roundElemDmgTaken: 0,
     },
   };
 

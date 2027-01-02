@@ -1,5 +1,5 @@
 // Complete card, element, trait, constellation, combo, and preset deck definitions
-// Strictly aligned with Base Rules v1.3 and all 8 Trait Rulebooks (月華一 / 審判一 / 星宿一 / 時序一 / 善惡一 / 夢貘一 v1.2, 異界一 v1.1, 金融一 v1.1)
+// Strictly aligned with Base Rules v1.3 and all 9 Trait Rulebooks (月華/審判/星宿/時序/善惡/夢貘 v1.2, 異界/金融 v1.1, 魔術 v1.0)
 
 export const ELEMENTS = {
   physical: { id: 'physical', name: '物理', short: '物', color: '#4A4A52', bg: '#EBEBF0' },
@@ -116,6 +116,17 @@ export const TRAITS = {
     exclusiveCards: [],
     summary: '開局分帳（生活現金 $20 + 專用投資金 $20）與自訂休閒／工作標記，透過五大金融工具滾動被動收入，以雙時刻攻防增幅與【財富自由 FIRE】穿防穿盾收割！',
     badgeIcon: 'finance',
+    accent: '#FFCD28',
+  },
+  magic: {
+    id: 'magic',
+    name: '魔術一',
+    short: '魔術',
+    category: '特殊強化 v1.0',
+    startHp: 100,
+    exclusiveCards: [],
+    summary: '每輪 2 張不公開【謎底】暗牌，透過【現場演出】偽裝與敵方 2 張《揭露》進行心理博弈，躲過識破即可解鎖永久「．謎底」強化並於輪末發動 8 傷穿透《成功演出》！',
+    badgeIcon: 'magic',
     accent: '#FFCD28',
   },
 };
@@ -821,6 +832,19 @@ export const PRESET_DECKS = {
     armor_break: 1,
     shackle: 1,
     purify: 1,
+  },
+  magic: {
+    basic_slash: 15,
+    fire_enchant: 10,
+    water_enchant: 0,
+    lightning_enchant: 0,
+    guard: 0,
+    dodge: 14,
+    element_shield: 12,
+    heal: 6,
+    armor_break: 0,
+    shackle: 0,
+    purify: 3,
   },
 };
 
